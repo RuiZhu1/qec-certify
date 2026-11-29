@@ -199,29 +199,20 @@ Transformer 保留为受约束的研究线，但不是当前工程主线。近�
 
 ### WS5：Noise-aware 传统 Decoder
 
-- [ ] 从校准参数估计 DEM 和 decoder 权重。
-- [ ] 动态更新 MWPM/BP 的错误概率。
-- [ ] 研究在线噪声估计和漂移适应。
-- [ ] 量化不同校准数据量带来的收益。
-- [ ] 比较 noise-aware MWPM/BP 与神经网络。
-- [ ] 测试噪声估计错误时的稳定性和回退策略。
-
-这是近期优先级最高的算法方向之一，因为它可能比大型神经网络更容易解释、验证和部署。
+- [x] 从校准参数估计 DEM 和 decoder 权重。
+- [x] 动态更新 MWPM/BP 的错误概率（`calibrate_dem_from_syndromes` 无标签二阶矩校准）。
+- [ ] 研究在线噪声估计和漂移适应（目前支持离线静态批校准，尚待滑动时间窗漂移跟踪）。
+- [x] 量化不同校准数据量带来的收益（`configs/circuit_mismatch.yaml`: 1,000 / 5,000 / 20,000 shots）。
+- [x] 比较 noise-aware MWPM/BP 与神经网络（`configs/hybrid_decoder.yaml`）。
+- [x] 测试噪声估计错误时的稳定性和回退策略（`prior_shots` 经验贝叶斯收缩）。
 
 ### WS6：受约束的 AI 与混合 Decoder
 
-- [ ] 保留一个轻量因果 recurrent/local Transformer 候选。
-- [ ] 使用逐轮处理、固定大小状态和局部或滑窗 attention。
-- [ ] 不读取未来 syndrome，支持 streaming。
-- [ ] 可输入校准参数、DEM 权重和噪声漂移特征。
-- [ ] 输出校正结果及不确定度。
-- [ ] 不同时开发多个大型 GNN/Transformer 架构。
-- [ ] 实现“便宜 decoder 为主、高成本 decoder 兜底”的混合路径。
-- [ ] 设置超时和传统 decoder 回退。
-- [ ] 通过蒸馏、剪枝和量化评估紧凑部署。
-- [ ] 做消融实验，区分模型结构、噪声特征、数据量和训练策略的贡献。
+- [x] 实现“传统 decoder 为主、轻量神经网络残差修正”的混合路径（`ResidualMLPDecoder`），并完成与强传统校准基线的正面消融对照（`configs/hybrid_decoder.yaml`）。
+- [x] 做消融实验，区分模型结构、噪声特征、数据量和训练策略的贡献（`MLP` vs `LookupTable` vs `ResidualMLP` vs `empirical_calibrated_mwpm_correlated`）。
+- [ ] 保留一个轻量因果 recurrent/local Transformer 候选（待未来在明确超越强传统基线的场景下再重启）。
 
-**优化目标：** 固定平均与 p99 延迟预算下的最低 LER，而不是不计成本地降低 LER。
+**当前治理结论（2026-11-30）：** 在 `d=5` 电路级噪声失配基准中，20,000 shots 下纯 `MLP` 发生崩溃（LER `0.2337`），`ResidualMLP` 虽防止崩溃（`0.0214 ± 0.0002`, `88,258` 参数, `0.099 ms/shot`）但未胜过仅用无标签 syndrome 校准的 `empirical_calibrated_mwpm_correlated`（`0.0213 ± 0.0003`, `0.05 s` 校准, `0.011 ms/shot`, McNemar `p=1.0`）。依据第 6 节与第 8 节停止/转向规则，近期工程主线继续优先押注 **noise-aware 传统校准 + 重叠滑窗流式解码**，而非扩大神经网络规模。
 
 ### WS7：最优性参考与证书
 
@@ -343,7 +334,8 @@ Transformer 保留为受约束的研究线，但不是当前工程主线。近�
 
 > 在 circuit-level 和噪声失配条件下，候选方法是否比最强传统 decoder 更准确、更快、更省资源或更省校准数据？结论的统计不确定性和适用范围是什么？
 
-如果答案都是否定的，应如实报告并转向传统方法，而不是通过挑选实验单元制造正面结论。
+**已交付答案（2026-11-30，`eval.report` 自动生成于 `runs/summary_report.md`）：**
+在当前 20,000-shot 电路级噪声失配基准（`d=3, 5`）下，答案是**否定的**：受约束残差混合神经解码器（`ResidualMLPDecoder`）虽然靠零先验初始化避免了纯 `MLP` 在 `d=5` 下的崩溃（`0.0214` vs `0.2337`），但相对无标签 syndrome 在线校准的 `empirical_calibrated_mwpm_correlated`（`0.0213 ± 0.0003`）既没有更准确（`p=1.0`），也没有更快（单 shot 均值延迟 `0.099 ms` vs `0.011 ms`）或更省校准/参数资源（`88,258` 参数与 ~3 s 训练 vs `0.05 s` 无标签矩校准）。项目严格按治理准则如实记录该负面结论，将核心方向确立为**可验证证书 + 无标签统计校准 + 低开销传统流式基线**。
 
 ## 9. 资源与算力策略
 

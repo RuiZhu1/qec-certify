@@ -190,12 +190,18 @@ def generate_summary_report(runs_dir: Path) -> tuple[str, dict[str, Any]]:
             decs = rep["decoders"]
             bp = decs["bp_lsd"]
             rl = decs["relay_bp"]
-            pval = rep["paired_comparison"]["mcnemar_pvalue"]
+            paired = (
+                rep.get("paired_comparison")
+                or rep.get("pairwise_comparisons", {}).get("bp_lsd__vs__relay_bp")
+                or {}
+            )
+            pval = paired.get("mcnemar_pvalue")
+            pval_s = "-" if pval is None else format(pval, ".2e")
             mean_ms = rl.get("performance", {}).get("mean_latency_ms")
             mean_s = "-" if mean_ms is None else format(mean_ms, ".1f")
             lines.append(
                 f"| {p:g} | {cell['experiment_seed']} | {bp['num_errors']}/{bp['shots']} | "
-                f"{rl['num_errors']}/{rl['shots']} | {pval:.2e} | {mean_s} |"
+                f"{rl['num_errors']}/{rl['shots']} | {pval_s} | {mean_s} |"
             )
 
     if "qldpc_hardness_predict" in loaded:

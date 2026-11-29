@@ -84,10 +84,39 @@ def test_generate_summary_report_and_cli(tmp_path):
             }
         )
     )
+    (runs_dir / "qldpc_robustness_fresh").mkdir(parents=True)
+    (runs_dir / "qldpc_robustness_fresh" / "sweep.json").write_text(
+        json.dumps(
+            {
+                "cells": [
+                    {
+                        "experiment_seed": 20261124,
+                        "report": {
+                            "git_commit": "def456",
+                            "reference": {"p": 0.005},
+                            "paired_comparison": None,
+                            "pairwise_comparisons": {
+                                "bp_lsd__vs__relay_bp": {"mcnemar_pvalue": 1e-6}
+                            },
+                            "decoders": {
+                                "bp_lsd": {"num_errors": 99, "shots": 200},
+                                "relay_bp": {
+                                    "num_errors": 37,
+                                    "shots": 200,
+                                    "performance": {"mean_latency_ms": 2140.0},
+                                },
+                            },
+                        },
+                    }
+                ]
+            }
+        )
+    )
     out_md = runs_dir / "summary_report.md"
     report_main(["--runs-dir", str(runs_dir), "--out", str(out_md)])
     md_text = out_md.read_text()
     manifest = json.loads((runs_dir / "summary_manifest.json").read_text())
-    assert "bounds_benchmark" in manifest["sections_present"]
+    assert set(manifest["sections_present"]) == {"bounds_benchmark", "qldpc_robustness"}
     assert "repetition_d3" in md_text
+    assert "99/200" in md_text
     assert generate_summary_report(runs_dir)[0] == md_text

@@ -211,6 +211,10 @@ python -m qec_certify.eval.qldpc --config configs/qldpc_retry.yaml --out runs/ql
 # 6. Analytic lower bounds and optimality certificates (M5)
 python -m qec_certify.eval.bounds --config configs/bounds_benchmark.yaml --out runs/bounds_benchmark
 
+# 7. Hybrid residual neural decoder benchmark & automated report synthesis (M6)
+python -m qec_certify.eval.hybrid --config configs/hybrid_decoder.yaml --out runs/hybrid_decoder
+python -m qec_certify.eval.report --runs-dir runs --out runs/summary_report.md
+
 # Figures: scripts in experiments/ read these outputs
 python experiments/plot_m3_structure.py runs/m3_biased/baselines.json runs/m3_correlated/baselines.json --out runs/m3_structure.png
 ```
@@ -297,8 +301,13 @@ comparisons; `experiments/analyze_qldpc_sweep.py` pools shots only for descripti
 The sweep CLI checkpoints every completed cell to `cells.jsonl` and automatically skips those
 cells when rerun, so long experiments can resume without reusing partial decoder results.
 
-Planned: transformer decoders (`configs/m2_transformer_d3.yaml`) and a separate report
-command (`python -m qec_certify.eval.report`).
+`eval.hybrid` compares a matched-edge `ResidualMLPDecoder` against standalone `MLPDecoder`,
+general-width `LookupTableDecoder`, and unlabeled syndrome-calibrated `MWPMDecoder` across
+repeated seeds (`configs/hybrid_decoder.yaml`).
+`eval.report` synthesizes available JSON outputs in `--runs-dir` into a provenance-audited
+Markdown table report and structured `summary_manifest.json` without manual transcription.
+
+Planned: transformer/GNN neural variants (`configs/m2_transformer_d3.yaml`).
 
 ## 8. Reproducibility and scientific standards
 
