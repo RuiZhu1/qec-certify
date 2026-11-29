@@ -79,3 +79,20 @@ def test_table_decoder_freezes_a_decoder():
         TableDecoder.from_decoder(mwpm, max_detectors=4)
     with pytest.raises(ValueError, match="shape"):
         TableDecoder(np.zeros(3, dtype=np.int64), 2, 1)
+
+
+def test_lookup_supports_more_than_62_detectors():
+    rng = np.random.default_rng(11)
+    dets = rng.integers(0, 2, size=(20, 120), dtype=bool)
+    obs = rng.integers(0, 2, size=(20, 1), dtype=bool)
+    # Force one repeated syndrome with a clear majority label (1).
+    dets[0] = dets[1] = dets[2]
+    obs[0, 0] = obs[1, 0] = True
+    obs[2, 0] = False
+    fallback = _Constant(False, 120, 1)
+    decoder = LookupTableDecoder(120, 1, fallback=fallback).fit(SyndromeData(dets, obs))
+    unseen = ~dets[0]
+    queries = np.vstack([dets[0], unseen])
+    pred = decoder.predict(queries)
+    assert pred.tolist() == [[True], [False]]
+    assert decoder.last_hit_rate == pytest.approx(0.5)

@@ -12,7 +12,15 @@ import numpy as np
 
 from qec_certify.decoders.base import Decoder
 from qec_certify.sim import SyndromeData
-from qec_certify.utils.bits import pack_bits, unpack_bits
+from qec_certify.utils.bits import MAX_PACKED_BITS, pack_bits, unpack_bits
+
+
+def _pack_syndromes(dets: np.ndarray) -> np.ndarray:
+    """Pack detector bits into sortable ``int64`` (<= 62 bits) or fixed byte records."""
+    if dets.shape[1] <= MAX_PACKED_BITS:
+        return pack_bits(dets)
+    packed = np.ascontiguousarray(np.packbits(dets.astype(np.uint8), axis=1))
+    return packed.view(np.dtype((np.void, packed.shape[1]))).ravel()
 
 
 class LookupTableDecoder(Decoder):
@@ -34,11 +42,12 @@ class LookupTableDecoder(Decoder):
         self.fallback = fallback
         self.syndromes = np.zeros(0, dtype=np.int64)
         self.classes = np.zeros(0, dtype=np.int64)
+        self.last_hit_rate = 0.0
 
     def fit(self, data: SyndromeData | None = None) -> LookupTableDecoder:
         if data is None:
             raise ValueError("LookupTableDecoder.fit requires training data")
-        syndromes = pack_bits(self._check_detection_events(data.detection_events))
+        syndromes = _pack_syndromes(self._check_detection_events(data.detection_events))
         labels = pack_bits(data.observable_flips)
         self.syndromes, index = np.unique(syndromes, return_inverse=True)
         counts = np.zeros((len(self.syndromes), 2**self.num_observables), dtype=np.int64)
@@ -50,12 +59,15 @@ class LookupTableDecoder(Decoder):
 
     def predict(self, detection_events: np.ndarray) -> np.ndarray:
         dets = self._check_detection_events(detection_events)
-        packed = pack_bits(dets)
+        packed = _pack_syndromes(dets)
         classes = np.full(len(dets), -1, dtype=np.int64)
         if len(self.syndromes):
             pos = np.minimum(np.searchsorted(self.syndromes, packed), len(self.syndromes) - 1)
             seen = self.syndromes[pos] == packed
             classes[seen] = self.classes[pos[seen]]
+            self.last_hit_rate = float((seen & (classes >= 0)).mean()) if len(dets) else 0.0
+        else:
+            self.last_hit_rate = 0.0
         undecided = classes < 0
         if self.fallback is not None and undecided.any():
             classes[undecided] = pack_bits(self.fallback.predict(dets[undecided]))
