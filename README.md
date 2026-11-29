@@ -190,6 +190,9 @@ python -m qec_certify.eval.qldpc_pareto --config configs/qldpc_early_fallback.ya
 python -m qec_certify.eval.qldpc_pareto --config configs/qldpc_alpha.yaml --out runs/qldpc_alpha
 python -m qec_certify.eval.qldpc_precision_sweep --config configs/qldpc_alpha_robustness.yaml --out runs/qldpc_alpha_robustness
 python -m qec_certify.eval.qldpc_precision_sweep --config configs/qldpc_tail_budget.yaml --out runs/qldpc_tail_budget
+python -m qec_certify.eval.hardness --config configs/qldpc_hardness.yaml --out runs/qldpc_hardness
+python -m qec_certify.eval.hardness --config configs/qldpc_hardness_seed2.yaml --out runs/qldpc_hardness_seed2
+python -m qec_certify.eval.hardness_predict --config configs/qldpc_hardness_predict.yaml --out runs/qldpc_hardness_predict
 python experiments/analyze_qldpc_precision.py runs/qldpc_precision/pareto.json --out runs/qldpc_precision/implementation_pairs.json
 python -m qec_certify.eval.qldpc_precision_sweep --config configs/qldpc_precision_robustness.yaml --out runs/qldpc_precision_robustness
 python -m qec_certify.eval.qldpc_precision_sweep --config configs/qldpc_parallel.yaml --out runs/qldpc_parallel

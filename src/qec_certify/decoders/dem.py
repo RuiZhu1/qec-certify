@@ -18,6 +18,7 @@ class DEMDecoder(Decoder):
     """Shared DEM-to-parity-check conversion and logical-observable reconstruction."""
 
     def __init__(self, dem: stim.DetectorErrorModel) -> None:
+        self.dem = dem
         self.num_detectors = dem.num_detectors
         self.num_observables = dem.num_observables
         probabilities, masks = error_mechanisms(dem)
