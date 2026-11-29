@@ -49,6 +49,17 @@ def decoder_diagnostics(decoder: Decoder) -> dict[str, float | int]:
             "final_decode_failures": int((~decoder.last_final_success).sum()),
             "final_decode_success_rate": float(decoder.last_final_success.mean()),
         }
+        if hasattr(decoder, "last_primary_attempted"):
+            diagnostics["primary_attempted"] = int(decoder.last_primary_attempted.sum())
+            diagnostics["preemptive_fallback_calls"] = int(
+                decoder.last_preemptive_fallback.sum()
+            )
+            diagnostics["preemptive_fallback_rate"] = (
+                float(decoder.last_preemptive_fallback.mean()) if len(success) else 0.0
+            )
+            diagnostics["primary_decode_failures_attempted"] = int(
+                (decoder.last_primary_attempted & ~success).sum()
+            )
         if isinstance(decoder.fallback, RelayBPDecoder) and decoder.last_fallback.any():
             diagnostics["fallback_decode_failures"] = int(
                 (~decoder.fallback.last_decode_success).sum()
