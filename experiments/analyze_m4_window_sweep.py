@@ -18,9 +18,13 @@ from scipy.stats import binomtest
 def analyze(report: dict) -> dict:
     results = report["results"]
     rows = []
+    all_rounds_match_distance = all(
+        entry.get("rounds", entry["distance"]) == entry["distance"] for entry in results
+    )
     for distance in sorted({entry["distance"] for entry in results}):
         entries = [entry for entry in results if entry["distance"] == distance]
-        full_entry = next(entry for entry in entries if entry["window_rounds"] == distance)
+        full_rounds = entries[0].get("rounds", distance)
+        full_entry = next(entry for entry in entries if entry["window_rounds"] == full_rounds)
         for name in full_entry["decoders"]:
             full = full_entry["decoders"][name]
             for entry in entries:
@@ -33,6 +37,7 @@ def analyze(report: dict) -> dict:
                 rows.append(
                     {
                         "distance": distance,
+                        "rounds": entry.get("rounds", distance),
                         "window_rounds": entry["window_rounds"],
                         "decoder": name,
                         "shots": row["shots"],
@@ -52,7 +57,9 @@ def analyze(report: dict) -> dict:
     rows.sort(key=lambda row: (row["distance"], row["decoder"], row["window_rounds"]))
     return {
         "method": "exact_two_sided_mcnemar",
-        "reference": "window_rounds == distance",
+        "reference": (
+            "window_rounds == distance" if all_rounds_match_distance else "window_rounds == rounds"
+        ),
         "multiple_testing": "unadjusted",
         "rows": rows,
     }

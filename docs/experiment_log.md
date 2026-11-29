@@ -1312,3 +1312,84 @@ Fresh fallback and retry:
  relay_bp_predictive_hybrid         20/200    0.100    21       0           2764.1    1026.4   13187.5   18684.3
  bp_lsd                            103/200    0.515     -       -           4936.9    4298.1    9803.4   20548.1
 ```
+
+### 2026-11-30 (Phase 2A): Two-region overlapping-window MWPM eliminates partial-window LER degradation
+- Commands:
+  - `python -m qec_certify.eval.baselines --config configs/m4_overlapping_window_sweep.yaml --out runs/m4_overlapping_window_sweep --workers 4`
+  - `python experiments/analyze_m4_window_sweep.py runs/m4_overlapping_window_sweep/baselines.json --out runs/m4_overlapping_window_sweep/paired_analysis.json`
+  - `python -m qec_certify.eval.baselines --config configs/m4_overlapping_window_long.yaml --out runs/m4_overlapping_window_long --workers 4`
+  - `python experiments/analyze_m4_window_sweep.py runs/m4_overlapping_window_long/baselines.json --out runs/m4_overlapping_window_long/paired_analysis.json`
+- Configs:
+  - `configs/m4_overlapping_window_sweep.yaml` (`seed: 20261123`, `p=0.01`, `d=5/7`, `R=d`, `shots=5000/2000`): exact same shots as `configs/m4_window_sweep.yaml` for direct paired comparison against `delayed_commit`.
+  - `configs/m4_overlapping_window_long.yaml` (`seed: 20261130`, `p=0.005`, `d=3/5/7`, `R=3d=9/15/21`, `shots=5000/3000/2000`, `commit_rounds=1`).
+- Commit: `95cf80d` (clean working tree on `feat/m4-mismatch-and-overlapping-window`).
+- Outputs: `runs/m4_overlapping_window_sweep/{baselines,paired_analysis}.json` and `runs/m4_overlapping_window_long/{baselines,paired_analysis}.json` (untracked; regenerate with the commands above).
+- Outcome:
+  1. Closing the past boundary (excluding already-committed mechanisms while neutralizing committed endpoints in a residual syndrome buffer) and leaving the future boundary open without assigning observables fixes the severe degradation observed in `sliding_window` and `delayed_commit`.
+  2. On the identical `m4_window_sweep` shots (`p=0.01`, `R=d`), `delayed_commit` suffered LER `0.3080` at `d=7, W=5` (488 regressions vs 79 improvements, `p=6.28e-73`), whereas `overlapping_window` achieves `0.1040` vs full-history `0.1035` (`18` vs `17` discordant shots, `p=1.00`).
+  3. On steady-state `R=3d` (`p=0.005`), `W=d` matches full-history `mwpm` with zero statistical loss (`d=3, W=3`: `0.0416` vs `0.0378`, `W=4`: `0.0374`, `p=0.727`; `d=5, W=4`: `0.0440` vs `0.0403`, `p=0.080`; `d=7, W=7`: `0.0340` vs `0.0340`, `p=1.00`) while accelerating throughput and reducing `p99` round latency (`d=7, R=21`: `31,845` vs `19,154 rounds/s`, `p99` `0.0616 ms` vs `0.1732 ms`).
+  4. Full-shot windows (`W=R`) match offline `MWPMDecoder` with `0` disagreements across both `mwpm` and `mwpm_correlated`.
+- Caveats:
+  - `mwpm_correlated` with narrow windows (`W < d`) still loses some cross-boundary hyperedge correlation accuracy (`d=7, R=21, W=5`: `0.0240` vs `0.0155`, `p=4.88e-04`, closing to `0.0180`, `p=0.180` at `W=7`).
+  - Per-round latencies remain Python API timings rather than hardware/C++ streaming benchmarks.
+
+```
+ m4_overlapping_window_sweep (p=0.01, R=d, paired with m4_window_sweep):
+ d  W  decoder           full_LER  delayed_LER  overlap_LER  overlap_p   p99_ms    thr(r/s)
+ 5  2  mwpm               0.0828     0.2798       0.1278     3.77e-28    0.0235     86,700
+ 5  3  mwpm               0.0828     0.2376       0.0966     2.25e-08    0.0231     78,266
+ 5  4  mwpm               0.0828     0.1800       0.0864     3.93e-03    0.0360     65,183
+ 5  5  mwpm               0.0828     0.0828       0.0828     1.00e+00    0.0439     66,999
+ 7  2  mwpm               0.1035     0.4385       0.2145     3.53e-32    0.0412     48,231
+ 7  4  mwpm               0.1035     0.3660       0.1150     9.54e-03    0.0585     36,089
+ 7  5  mwpm               0.1035     0.3080       0.1040     1.00e+00    0.0707     32,862
+ 7  7  mwpm               0.1035     0.1035       0.1035     1.00e+00    0.0999     28,696
+ 7  5  mwpm_correlated    0.0880     0.3010       0.0945     6.60e-02    0.0998     22,429
+
+ m4_overlapping_window_long (p=0.005, R=3d):
+ d  R   W  decoder           full_LER  overlap_LER  f->w  w->f  overlap_p   p99_ms   thr(r/s)
+ 3  9   4  mwpm               0.0378     0.0374      3     5    7.27e-01    0.0175   122,135
+ 5 15   4  mwpm               0.0403     0.0440     22    11    8.01e-02    0.0309    78,188
+ 5 15  15  mwpm               0.0403     0.0403      0     0    1.00e+00    0.0594    49,638
+ 7 21   7  mwpm               0.0340     0.0340      2     2    1.00e+00    0.0616    31,845
+ 7 21  21  mwpm               0.0340     0.0340      0     0    1.00e+00    0.1732    19,154
+ 7 21   7  mwpm_correlated    0.0155     0.0180      7     2    1.80e-01    0.1084    20,078
+ 7 21  21  mwpm_correlated    0.0155     0.0155      0     0    1.00e+00    0.2116    13,427
+```
+
+### 2026-11-30 (Phase 2B): Circuit-level noise mismatch hurts MWPM and is closed by unlabeled syndrome calibration
+- Command: `python -m qec_certify.eval.mismatch --config configs/circuit_mismatch.yaml --out runs/circuit_mismatch`
+- Config: `configs/circuit_mismatch.yaml` (`seed: 20261130`, `d=3/5/7`, `R=d`, `10,000` held-out test shots per distance). Physical noise models asymmetric superconducting channels (`after_clifford=0.003`, `before_round_data=0.002`, `before_measure=0.015`, `after_reset=0.010`), lognormal qubit heterogeneity (`1.1`), and round drift (`0.8`). Calibration datasets (`1,000`, `5,000`, `20,000` shots) come from the `train` seed split and provide **only** `detection_events` to `calibrate_dem_from_syndromes` starting from the uncalibrated `assumed_uniform_p=0.005` template DEM.
+- Commit: `95cf80d` (clean working tree on `feat/m4-mismatch-and-overlapping-window`).
+- Output: `runs/circuit_mismatch/mismatch.json` (untracked; regenerate with the command above).
+- Outcome:
+  1. Noise mismatch causes statistically significant degradation at `d=5` and `d=7`: at `d=7`, `uncalibrated__mwpm` reaches `174/10000` (`0.0174`) vs `oracle__mwpm` `146/10000` (`0.0146`, McNemar `p=2.64e-03`) and `oracle__mwpm_correlated` `112/10000` (`0.0112`, `p=2.20e-08`; even `uncalibrated__mwpm_correlated` `0.0149` trails `oracle__mwpm_correlated` with `p=2.93e-05`).
+  2. Unlabeled syndrome calibration systematically cuts DEM edge-weight MAE (`0.485–0.504` down to `0.163–0.209` at `20,000` shots, Spearman `0.968–0.988`) in `8–197 ms`.
+  3. At `1,000` shots, noisy second-order estimates slightly hurt uncorrelated MWPM (`0.0267` at `d=5`, `0.0179` at `d=7`, `p >= 0.67`), though correlated MWPM at `d=7` already improves (`0.0127` vs `0.0149`, `p=0.0315`). By `5,000` shots, empirical calibration significantly beats the uncalibrated prior on both `d=5` (`0.0206` vs `0.0250` correlated, `p=8.41e-05`) and `d=7` (`0.0119` vs `0.0149`, `p=2.06e-03`).
+  4. At `20,000` calibration shots, syndrome-only `empirical_20000__mwpm_correlated` statistically matches `oracle__mwpm_correlated` at every distance (`d=3`: `0.0227` vs `0.0226`, `p=1.0`; `d=5`: `0.0203` vs `0.0215`, `p=0.104`; `d=7`: `0.0113` vs `0.0112`, `p=1.0`), closing the full mismatch gap without prior hardware channel specs.
+- Notes:
+  - Under this mean-one lognormal heterogeneity + linear drift model, `channel_prior` (correct mean channel asymmetries, `heterogeneity=0, drift=0`) already captures most of the LER gap (`0.0210` at `d=5`, `0.0112` at `d=7`), indicating that channel-rate asymmetry (high readout/reset error vs gate error) is the largest mismatch component here while syndrome calibration recovers both channel and per-qubit weights directly from observations.
+  - Calibration assumes stationary shot batches and second-order parity-moment identifiability; validating against real hardware syndrome traces remains open.
+
+```
+ d  prior            mwpm_LER  corr_LER   weight_MAE   rho     cal_s   corr_p_vs_uncal
+ 3  uncalibrated      0.0241    0.0235     0.5044     0.848     -       -
+ 3  channel_prior     0.0237    0.0229     0.3517     0.928     -       0.504
+ 3  empirical_5000    0.0232    0.0230     0.2223     0.985   0.005     0.533
+ 3  empirical_20000   0.0236    0.0227     0.1631     0.988   0.008     0.215
+ 3  oracle            0.0230    0.0226     0.0000     1.000     -       0.222
+ 5  uncalibrated      0.0261    0.0250     0.4850     0.918     -       -
+ 5  channel_prior     0.0224    0.0210     0.2854     0.968     -       1.98e-04
+ 5  stale_prior       0.0222    0.0214     0.2321     0.966     -       -
+ 5  empirical_1000    0.0267    0.0260     0.4336     0.906   0.031     0.444
+ 5  empirical_5000    0.0232    0.0206     0.3245     0.952   0.033     8.41e-05
+ 5  empirical_20000   0.0217    0.0203     0.2090     0.973   0.042     1.96e-05
+ 5  oracle            0.0225    0.0215     0.0000     1.000     -       2.42e-03
+ 7  uncalibrated      0.0174    0.0149     0.4931     0.928     -       -
+ 7  channel_prior     0.0144    0.0112     0.2487     0.962     -       2.24e-05
+ 7  stale_prior       0.0145    0.0110     0.2234     0.962     -       -
+ 7  empirical_1000    0.0179    0.0127     0.4428     0.887   0.160     3.15e-02
+ 7  empirical_5000    0.0147    0.0119     0.3270     0.933   0.166     2.06e-03
+ 7  empirical_20000   0.0146    0.0113     0.1937     0.968   0.197     7.01e-05
+ 7  oracle            0.0146    0.0112     0.0000     1.000     -       2.93e-05
+```

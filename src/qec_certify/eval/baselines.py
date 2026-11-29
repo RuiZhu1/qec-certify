@@ -44,6 +44,7 @@ from qec_certify.decoders import (
     DelayedCommitMWPMDecoder,
     ExactMLDecoder,
     MWPMDecoder,
+    OverlappingWindowMWPMDecoder,
     SlidingWindowMWPMDecoder,
     SweepMLDecoder,
     UnionFindDecoder,
@@ -74,7 +75,7 @@ def _window_grid(config: dict[str, Any], distance: int) -> list[int | None]:
     value = config.get("window_rounds")
     if value is None:
         return [None]
-    if method not in {"sliding_window", "delayed_commit"}:
+    if method not in {"sliding_window", "delayed_commit", "overlapping_window"}:
         if isinstance(value, (list, dict)):
             raise ValueError("window_rounds grids require a window streaming method")
         return [None]
@@ -197,19 +198,21 @@ def _run_cell(
                 method = config.get("streaming_method", "causal_replay")
                 if method == "causal_replay":
                     streaming = CausalReplayDecoder(decoder, rounds=rounds)
-                elif method in {"sliding_window", "delayed_commit"}:
+                elif method in {"sliding_window", "delayed_commit", "overlapping_window"}:
                     if isinstance(decoder, MWPMDecoder):
-                        window_class = (
-                            SlidingWindowMWPMDecoder
-                            if method == "sliding_window"
-                            else DelayedCommitMWPMDecoder
-                        )
-                        streaming = window_class.from_circuit(
-                            circuit,
-                            rounds=rounds,
-                            window_rounds=window_rounds or rounds,
-                            correlated=decoder.correlated,
-                        )
+                        window_classes = {
+                            "sliding_window": SlidingWindowMWPMDecoder,
+                            "delayed_commit": DelayedCommitMWPMDecoder,
+                            "overlapping_window": OverlappingWindowMWPMDecoder,
+                        }
+                        window_kwargs: dict[str, Any] = {
+                            "rounds": rounds,
+                            "window_rounds": window_rounds or rounds,
+                            "correlated": decoder.correlated,
+                        }
+                        if method == "overlapping_window" and "commit_rounds" in config:
+                            window_kwargs["commit_rounds"] = int(config["commit_rounds"])
+                        streaming = window_classes[method].from_circuit(circuit, **window_kwargs)
                         row["streaming_approximation"] = streaming.approximation
                         predicted = streaming_predictions(streaming, data)
                         row["streaming_ler"] = logical_error_rate(

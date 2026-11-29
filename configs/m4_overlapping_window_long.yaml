@@ -1,0 +1,31 @@
+# Steady-state multi-round (R = 3d) overlapping-window MWPM scaling sweep.
+name: m4_overlapping_window_long
+seed: 20261130
+code:
+  family: rotated_surface
+  distance: [3, 5, 7]
+noise:
+  model: circuit_level
+  p: 0.005
+memory_basis: Z
+rounds:
+  3: 9
+  5: 15
+  7: 21
+shots:
+  3: 5000
+  5: 3000
+  7: 2000
+confidence: 0.95
+decoders: [mwpm, mwpm_correlated]
+latency_shots: 0
+streaming_method: overlapping_window
+commit_rounds: 1
+window_rounds:
+  3: [2, 3, 4, 9]
+  5: [2, 3, 4, 5, 15]
+  7: [3, 4, 5, 7, 21]
+streaming_latency_shots: 20
+streaming_warmup: 2
+# Illustrative arrival rate only, not a hardware latency target.
+round_period_us: 1000
