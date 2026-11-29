@@ -1,0 +1,48 @@
+# Tier-2 analytic lower-bound tightness and certificate benchmark.
+name: bounds_benchmark
+seed: 20261130
+confidence: 0.95
+max_blocks: 96
+
+repetition_crossover:
+  distances: [3, 5, 7]
+  p: [0.02, 0.10, 0.25, 0.40, 0.48]
+
+surface_code_capacity:
+  distances: [3, 5]
+  p: [0.005, 0.01, 0.03, 0.05, 0.10]
+  d5_shots: 5000
+  d7_shots: 2000
+  structured:
+    - distance: 3
+      noise: {model: biased, p: 0.05, bias: 10.0}
+    - distance: 3
+      noise: {model: correlated, p: 0.05, correlation: 0.5}
+    - distance: 7
+      noise: {model: depolarizing, p: 0.01}
+    - distance: 7
+      noise: {model: depolarizing, p: 0.05}
+
+surface_circuit_level:
+  distances: [3, 5, 7]
+  p: 0.005
+  shots: 5000
+
+qldpc_reference:
+  circuits:
+    - reference_circuit: bb18_d3_p003
+      shots: 500
+      max_blocks: 64
+      bp_lsd: {max_iter: 100, lsd_order: 0, lsd_method: LSD_0, omp_thread_count: 1}
+      relay_bp:
+        implementation: f32
+        alpha: 0.90
+        gamma0: 0.125
+        pre_iter: 80
+        num_sets: 20
+        set_max_iter: 60
+        gamma_dist_interval: [-0.24, 0.66]
+        stop_nconv: 1
+    - reference_circuit: bb144_d12_p0005
+      shots: 0
+      max_blocks: 64
