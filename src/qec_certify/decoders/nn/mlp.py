@@ -34,10 +34,10 @@ class MLPConfig:
     data-limited, and the two effects cannot be told apart.
 
     ``num_threads`` fixes PyTorch's intra-op threads during :meth:`MLPDecoder.fit` and
-    :meth:`MLPDecoder.predict_proba`. Results are bit-reproducible for a fixed value but
-    differ in the last bits between values (the summation order changes), which can flip
-    near-tied decisions; machine load does not matter. One thread is also the fastest for
-    networks this small, and does not slow down when other processes share the CPU.
+    :meth:`MLPDecoder.predict_proba`. Results are reproducible for a fixed value. Different
+    values may change the last bits through the backend's summation order, but bit differences
+    are not guaranteed on every PyTorch build or machine. The caller's global thread setting
+    does not affect the configured execution and is restored afterwards.
     """
 
     hidden_sizes: tuple[int, ...] = (64, 64)
