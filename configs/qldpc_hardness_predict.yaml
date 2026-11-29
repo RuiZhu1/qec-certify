@@ -4,6 +4,7 @@ train_report: runs/qldpc_hardness/hardness.json
 validation_report: runs/qldpc_hardness_seed2/hardness.json
 candidate_name: alpha_0_90
 l2: 0.01
+conservative_max_fpr: 0.02
 reference_circuit: bb144_d12_p0005
 seed: 20261126
 shots: 200
@@ -13,5 +14,5 @@ bp_lsd:
   lsd_order: 0
   lsd_method: LSD_0
   omp_thread_count: 1
-latency_shots: 10
-latency_warmup: 5
+latency_shots: 200
+latency_warmup: 2

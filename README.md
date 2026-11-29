@@ -267,6 +267,12 @@ BP+LSD only for unsuccessful Relay shots and reports `fallback_calls`, `fallback
 resulting end-to-end latency. With `fallback_decoder: relay_bp`, a shorter independent-seed Relay
 retry is used instead; `fallback_relay_bp` sets its parameters and final success/failure is
 reported separately.
+`eval.hardness` measures per-shot active detector-graph features (`syndrome_weight`, `active_edges`,
+`mean_degree`, connected components) alongside Relay iteration counts and convergence outcomes.
+`eval.hardness_predict` fits a standardized logistic model on one seed, calibrates balanced-accuracy
+and FPR-capped thresholds on a second validation seed, and evaluates pre-emptive and hybrid routing
+(`PredictiveFallbackDecoder`, skipping primary Relay on predicted-hard shots) on a third held-out
+seed with full batch-of-one latency distributions.
 `eval.qldpc_sweep` holds those selected parameters fixed across
 reference noise strengths and independent experiment seeds, with generic pairwise McNemar
 comparisons; `experiments/analyze_qldpc_sweep.py` pools shots only for descriptive summaries.

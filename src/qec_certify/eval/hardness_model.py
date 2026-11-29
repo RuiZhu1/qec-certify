@@ -20,6 +20,9 @@ class HardnessLogisticModel:
     coefficients: np.ndarray
     intercept: float
     threshold: float
+    selection_rule: str = "balanced_accuracy"
+    max_false_positive_rate: float | None = None
+    fpr_budget_met: bool | None = None
 
     @property
     def feature_names(self) -> tuple[str, ...]:
@@ -34,14 +37,19 @@ class HardnessLogisticModel:
         return self.predict_proba(features) >= self.threshold
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "feature_names": list(MODEL_FEATURES),
             "mean": self.mean.tolist(),
             "scale": self.scale.tolist(),
             "coefficients": self.coefficients.tolist(),
             "intercept": self.intercept,
             "threshold": self.threshold,
+            "selection_rule": self.selection_rule,
         }
+        if self.max_false_positive_rate is not None:
+            payload["max_false_positive_rate"] = self.max_false_positive_rate
+            payload["fpr_budget_met"] = self.fpr_budget_met
+        return payload
 
 
 def report_features(report: dict, candidate_name: str) -> tuple[np.ndarray, np.ndarray]:
@@ -87,10 +95,53 @@ def fit_hardness_model(features: np.ndarray, failures: np.ndarray, *, l2: float 
 
 
 def calibrate_threshold(
-    model: HardnessLogisticModel, features: np.ndarray, failures: np.ndarray
+    model: HardnessLogisticModel,
+    features: np.ndarray,
+    failures: np.ndarray,
+    *,
+    max_false_positive_rate: float | None = None,
 ) -> HardnessLogisticModel:
-    """Select a validation threshold by balanced accuracy, then lower fallback rate."""
+    """Select a validation threshold by balanced accuracy or an explicit FPR cap."""
     probabilities = model.predict_proba(features)
+    failures = np.asarray(failures, dtype=bool)
+    if max_false_positive_rate is not None:
+        if not 0.0 <= max_false_positive_rate <= 1.0:
+            raise ValueError("max_false_positive_rate must be in [0, 1]")
+        best = None
+        best_key = None
+        for threshold in np.linspace(0.05, 0.95, 19):
+            predicted = probabilities >= threshold
+            fpr = float(predicted[~failures].mean()) if (~failures).any() else 0.0
+            if fpr > max_false_positive_rate:
+                continue
+            failure_recall = float(predicted[failures].mean()) if failures.any() else 0.0
+            fallback_rate = float(predicted.mean())
+            key = (failure_recall, -fpr, -fallback_rate, float(threshold))
+            if best_key is None or key > best_key:
+                best_key = key
+                best = float(threshold)
+        if best is None:
+            return HardnessLogisticModel(
+                model.mean,
+                model.scale,
+                model.coefficients,
+                model.intercept,
+                1.0,
+                selection_rule="max_false_positive_rate",
+                max_false_positive_rate=max_false_positive_rate,
+                fpr_budget_met=False,
+            )
+        return HardnessLogisticModel(
+            model.mean,
+            model.scale,
+            model.coefficients,
+            model.intercept,
+            best,
+            selection_rule="max_false_positive_rate",
+            max_false_positive_rate=max_false_positive_rate,
+            fpr_budget_met=True,
+        )
+
     best = None
     best_key = None
     for threshold in np.linspace(0.05, 0.95, 19):
@@ -104,7 +155,12 @@ def calibrate_threshold(
             best_key = key
             best = threshold
     return HardnessLogisticModel(
-        model.mean, model.scale, model.coefficients, model.intercept, float(best)
+        model.mean,
+        model.scale,
+        model.coefficients,
+        model.intercept,
+        float(best),
+        selection_rule="balanced_accuracy",
     )
 
 
@@ -144,19 +200,32 @@ def evaluate_hardness_model(
             if failure_recall is not None and success_recall is not None
             else None
         ),
-        "failure_recall": failure_recall,
-        "success_recall": success_recall,
+        "failure_recall": float(failure_recall) if failure_recall is not None else None,
+        "success_recall": float(success_recall) if success_recall is not None else None,
+        "false_positive_rate": (
+            float(1.0 - success_recall) if success_recall is not None else None
+        ),
         "fallback_rate": float(predicted.mean()),
     }
 
 
 def train_hardness_model(
-    train_report: dict, validation_report: dict, candidate_name: str, *, l2: float = 0.01
+    train_report: dict,
+    validation_report: dict,
+    candidate_name: str,
+    *,
+    l2: float = 0.01,
+    max_false_positive_rate: float | None = None,
 ) -> tuple[HardnessLogisticModel, dict[str, Any]]:
     train_features, train_failures = report_features(train_report, candidate_name)
     validation_features, validation_failures = report_features(validation_report, candidate_name)
     model = fit_hardness_model(train_features, train_failures, l2=l2)
-    model = calibrate_threshold(model, validation_features, validation_failures)
+    model = calibrate_threshold(
+        model,
+        validation_features,
+        validation_failures,
+        max_false_positive_rate=max_false_positive_rate,
+    )
     return model, {
         "train": evaluate_hardness_model(model, train_features, train_failures),
         "validation": evaluate_hardness_model(model, validation_features, validation_failures),
