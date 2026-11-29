@@ -1424,3 +1424,29 @@ Fresh fallback and retry:
  qldpc_reference         bb18_d3_p003          0.003   1.5009e-04    relay_bp=3.000e-02          -
  qldpc_reference         bb144_d12_p0005       0.005   4.0927e-10    (min_w=12, 34 blks, 2.50s)  -
 ```
+
+### 2026-11-30 (Phase 4 / M6): Hybrid ResidualMLP benchmark vs noise-aware classical calibration and automated report synthesis
+- Commands:
+  - `python -m qec_certify.eval.hybrid --config configs/hybrid_decoder.yaml --out runs/hybrid_decoder`
+  - `python -m qec_certify.eval.report --runs-dir runs --out runs/summary_report.md`
+- Config: `configs/hybrid_decoder.yaml` (`seed: 20261130`, `3` independent training repeats of `20,000` shots each, `5,000` validation shots, `10,000` shared held-out test shots per distance, `100` `offline_batch1` latency shots). Covers `correlated_code_capacity` (`d=3, 5`, `CorrelatedPairs(p=0.08, correlation=0.5)`) and `circuit_level_mismatch` (`d=3, 5`, asymmetric superconducting noise + `heterogeneity=1.1` + `drift=0.8`).
+- Commit: `5f54493` (clean working tree on `feat/m6-hybrid-decoder-and-report` for `hybrid.json`; `eval.report` updated afterward for `paired_comparison=None` handling in `qldpc_robustness_fresh`).
+- Outputs: `runs/hybrid_decoder/hybrid.json`, `runs/summary_report.md`, and `runs/summary_manifest.json` (untracked; regenerate with the commands above).
+- Outcome (decisive governance result favoring noise-aware classical calibration over MLP/ResidualMLP at `d=5`):
+  1. **Correlated code capacity (`CorrelatedPairs(0.08, 0.5)`)**:
+     - At `d=3`, `ResidualMLP` (`0.0298 ± 0.0003`) improves over plain `MWPM` (`0.0338`, repeat-0 McNemar `p=1.60e-04`) and `CorrMWPM` (`0.0382`, `p=7.49e-10`), matching `Lookup` (`0.0297`, `hit_rate=99.5%`) and `MLP` (`0.0295`).
+     - At `d=5`, raw `MLP` degrades sharply (`0.0355 ± 0.0012` vs `MWPM` `0.0268`). `ResidualMLP` avoids collapse (`0.0261 ± 0.0001`, `override_rate=1.35%`, beating `MLP` at `p=1.11e-07`), but falls short of `CorrMWPM` (`0.0223`, `p=8.30e-03`) and `SweepML` (`0.0179`).
+  2. **Circuit-level mismatch (`d=3, 5`, `R=d`)**:
+     - At `d=3`, `ResidualMLP` on calibrated MWPM (`0.0233 ± 0.0007`) ties `empirical_calibrated_mwpm_correlated` (`0.0235 ± 0.0003`, `p=0.180`), while raw `MLP` worsens to `0.0339 ± 0.0021`.
+     - At `d=5` (`120` detectors), raw `MLP` collapses to `0.2337 ± 0.0075` and `LookupTableDecoder` has `0.74%` hit rate (`0.0274`). Unlabeled `calibrate_dem_from_syndromes` (`0.05 s`) cuts LER from `0.0274` (`uncalibrated_mwpm`) to `0.0213 ± 0.0003` (statistically matching `oracle_mwpm_correlated` `0.0204`, `p=0.451`) at `0.011 ms` mean latency (`0.026 ms` p99).
+     - `ResidualMLP` (`88,258` parameters, `override_rate = 0.01%–0.04%`) protects against `MLP` collapse via prior calibration, matching `uncalibrated_mwpm` (`0.0275`) or `empirical_calibrated_mwpm_correlated` (`0.0214 ± 0.0002`, `p=1.0`), but yields **zero accuracy improvement** at `~8–9x` higher inference latency (`0.087–0.099 ms` mean, `0.120–0.148 ms` p99).
+  3. **Automated report synthesis (`eval.report`)**: successfully audited provenance across 12 milestone JSON artifacts and synthesized all tables into `runs/summary_report.md` and `runs/summary_manifest.json`.
+- Governance decision (`docs/industrial_roadmap.md` Section 6): under `20,000` training shots on `d=5` circuit-level mismatch, neither `MLP` nor `ResidualMLP` satisfies any continuation criterion over unlabeled syndrome-calibrated correlated MWPM; engineering priority remains on noise-aware statistical calibration, overlapping-window streaming, and analytic bounds.
+
+```
+ panel / d                 ref_uncal   ref_best_classical          lookup      mlp         residual_mlp (base / cal)
+ correlated d=3            0.0338      0.0278 (ExactML)            0.0297      0.0295      0.0298 (on MWPM)
+ correlated d=5            0.0268      0.0223 (CorrMWPM, ML=0.0179)0.0266      0.0355      0.0261 (on MWPM)
+ mismatch d=3 (R=3)        0.0247      0.0235 (emp_cal, orac=0.0229)0.0256     0.0339      0.0245 / 0.0233
+ mismatch d=5 (R=5)        0.0274      0.0213 (emp_cal, orac=0.0204)0.0274     0.2337      0.0275 / 0.0214
+```

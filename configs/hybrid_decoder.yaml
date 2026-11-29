@@ -1,0 +1,60 @@
+# Phase 4 benchmark: hybrid ResidualMLP vs raw MLP vs noise-aware classical baselines.
+name: hybrid_decoder
+seed: 20261130
+confidence: 0.95
+
+correlated_code_capacity:
+  distances: [3, 5]
+  noise: {model: correlated, p: 0.08, correlation: 0.5}
+  train_shots: 20000
+  val_shots: 5000
+  test_shots: 10000
+  repeats: 3
+  latency_shots: 100
+  latency_warmup: 2
+  mlp:
+    hidden_sizes: [128, 64]
+    epochs: 25
+    batch_size: 512
+    learning_rate: 0.002
+    weight_decay: 0.0001
+  residual_mlp:
+    hidden_sizes: [128, 64]
+    epochs: 25
+    batch_size: 512
+    learning_rate: 0.001
+    weight_decay: 0.001
+    include_matched_edges: true
+
+circuit_level_mismatch:
+  distances: [3, 5]
+  assumed_uniform_p: 0.005
+  prior_shots: 200.0
+  train_shots: 20000
+  val_shots: 5000
+  test_shots: 10000
+  repeats: 3
+  latency_shots: 100
+  latency_warmup: 2
+  true_noise:
+    p: 0.003
+    after_clifford_depolarization: 0.003
+    before_round_data_depolarization: 0.002
+    before_measure_flip_probability: 0.015
+    after_reset_flip_probability: 0.010
+    heterogeneity: 1.1
+    drift: 0.8
+    noise_seed: 20261130
+  mlp:
+    hidden_sizes: [128, 64]
+    epochs: 25
+    batch_size: 512
+    learning_rate: 0.002
+    weight_decay: 0.0001
+  residual_mlp:
+    hidden_sizes: [128, 64]
+    epochs: 25
+    batch_size: 512
+    learning_rate: 0.001
+    weight_decay: 0.001
+    include_matched_edges: true
