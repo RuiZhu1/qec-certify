@@ -143,7 +143,7 @@ qec-certify/
 - Implemented: formalized certificate schema (`docs/certificates.md`) and Tier-2 analytic lower bounds (`qec_certify.bounds`: disjoint logical coset-packing involution bound, DEM syndrome-nullity Fano bound, and code-capacity hashing references), benchmarked against Tier 1 ExactML/SweepML, circuit-level MWPM, and qLDPC DEMs (`configs/bounds_benchmark.yaml`, `python -m qec_certify.eval.bounds`)
 - Open extensions: tighter multi-cut / overlapping-coset bounds to narrow the combinatorial gap at large distance (`d >= 5`)
 
-**M6. Write-up.** Reproducible figures, arXiv-ready draft, cleaned release.
+**M6. Write-up.** Reproducible figures (`experiments/build_all_figures.py`), automated summary synthesis (`qec_certify.eval.report`), and hybrid residual decoder governance (`qec_certify.eval.hybrid`).
 
 ## 6. Installation
 
@@ -215,8 +215,16 @@ python -m qec_certify.eval.bounds --config configs/bounds_benchmark.yaml --out r
 python -m qec_certify.eval.hybrid --config configs/hybrid_decoder.yaml --out runs/hybrid_decoder
 python -m qec_certify.eval.report --runs-dir runs --out runs/summary_report.md
 
-# Figures: scripts in experiments/ read these outputs
-python experiments/plot_m3_structure.py runs/m3_biased/baselines.json runs/m3_correlated/baselines.json --out runs/m3_structure.png
+# Figures: scripts in experiments/ read these outputs (or build all PNG + PDF figures at once)
+python experiments/build_all_figures.py --runs-dir runs --out-dir runs/figures --formats png pdf
+python experiments/plot_m1_scaling.py runs/m1_scaling_depolarizing/baselines.json --out runs/figures/fig1_m1_scaling.png
+python experiments/plot_m2_sample_efficiency.py runs/m2_mlp_d3/mlp_report.json runs/m2_mlp_d5/mlp_report.json --out runs/figures/fig2_m2_sample_efficiency.png
+python experiments/plot_m3_structure.py runs/m3_biased/baselines.json runs/m3_correlated/baselines.json --out runs/figures/fig3_m3_structure.png
+python experiments/plot_m4_window_streaming.py --delayed runs/m4_window_sweep/paired_analysis.json --overlap runs/m4_overlapping_window_sweep/paired_analysis.json --long runs/m4_overlapping_window_long/paired_analysis.json --out runs/figures/fig4_m4_window_streaming.png
+python experiments/plot_m4_mismatch_calibration.py runs/circuit_mismatch/mismatch.json --out runs/figures/fig5_m4_mismatch_calibration.png
+python experiments/plot_m5_bounds_tightness.py runs/bounds_benchmark/bounds.json --out runs/figures/fig6_m5_bounds_tightness.png
+python experiments/plot_qldpc_tradeoffs.py --sweep runs/qldpc_robustness_fresh/sweep.json --hardness runs/qldpc_hardness_predict/hardness_prediction.json --out runs/figures/fig7_qldpc_tradeoffs.png
+python experiments/plot_m6_hybrid_governance.py runs/hybrid_decoder/hybrid.json --out runs/figures/fig8_m6_hybrid_governance.png
 ```
 
 Circuit-level JSON results include `experiment` and `rounds`. `ler_per_round` and its CI use
