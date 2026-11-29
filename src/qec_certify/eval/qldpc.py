@@ -37,7 +37,7 @@ from qec_certify.utils import git_commit_hash, load_config, split_seeds
 
 
 def decoder_diagnostics(decoder: Decoder) -> dict[str, float | int]:
-    if isinstance(decoder, FailureFallbackDecoder):
+    if isinstance(decoder, FailureFallbackDecoder) or hasattr(decoder, "last_primary_success"):
         success = decoder.last_primary_success
         diagnostics = {
             "decode_failures": int((~success).sum()),

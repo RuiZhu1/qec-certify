@@ -7,6 +7,7 @@ from qec_certify.decoders.lookup import LookupTableDecoder, TableDecoder
 from qec_certify.decoders.ml_exact import ExactMLDecoder
 from qec_certify.decoders.ml_sweep import SweepMLDecoder
 from qec_certify.decoders.mwpm import MWPMDecoder
+from qec_certify.decoders.predictive import PredictiveFallbackDecoder
 from qec_certify.decoders.relay import RelayBPDecoder
 from qec_certify.decoders.streaming import CausalReplayDecoder, StreamingDecoder
 from qec_certify.decoders.window import DelayedCommitMWPMDecoder, SlidingWindowMWPMDecoder
@@ -21,6 +22,7 @@ __all__ = [
     "FailureFallbackDecoder",
     "LookupTableDecoder",
     "MWPMDecoder",
+    "PredictiveFallbackDecoder",
     "RelayBPDecoder",
     "SlidingWindowMWPMDecoder",
     "StreamingDecoder",

@@ -1,0 +1,17 @@
+# Train on seed 20261124, calibrate on 20261125, test on fresh seed 20261126.
+name: qldpc_hardness_predict
+train_report: runs/qldpc_hardness/hardness.json
+validation_report: runs/qldpc_hardness_seed2/hardness.json
+candidate_name: alpha_0_90
+l2: 0.01
+reference_circuit: bb144_d12_p0005
+seed: 20261126
+shots: 200
+confidence: 0.95
+bp_lsd:
+  max_iter: 100
+  lsd_order: 0
+  lsd_method: LSD_0
+  omp_thread_count: 1
+latency_shots: 10
+latency_warmup: 5

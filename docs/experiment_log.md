@@ -1228,3 +1228,39 @@ Fresh fallback and retry:
  bp_lsd fallback     30/200   7 corrections, p=0.015625         significant accuracy gain, large tail
  short Relay retry   34/200   3 corrections, p=0.25             not significant
 ```
+
+### 2026-11-29: Syndrome size and active-graph density correlate with Relay hardness across seeds
+- Commands: `python -m qec_certify.eval.hardness --config configs/qldpc_hardness.yaml --out runs/qldpc_hardness` and
+  `python -m qec_certify.eval.hardness --config configs/qldpc_hardness_seed2.yaml --out runs/qldpc_hardness_seed2`
+- Config: `configs/qldpc_hardness.yaml` and `qldpc_hardness_seed2.yaml`, fixed before the
+  replication. Gross [[144,12,12]] at p=0.005, seeds 20261124/20261125, 200 shared shots per
+  experiment. Alpha=None and alpha=0.90 use otherwise identical F32 `paper_like` settings.
+- Commit: code as uncommitted changes on the `research/decoder-hardness` branch; JSONs record
+  the corresponding dirty provenance and relay-bp 0.2.2.
+- Outputs: `runs/qldpc_hardness/hardness.json` and `runs/qldpc_hardness_seed2/hardness.json`
+  (untracked; regenerate with the commands above). Raw per-shot features, iterations, success and
+  logical errors are retained alongside aggregate correlations.
+- Outcome: syndrome weight, active edge count and mean active degree have moderate positive
+  Spearman correlations with iterations in all four candidate/seed combinations (about
+  0.38--0.45). Failed shots consistently have larger and denser active graphs. Alpha=0.90 reduces
+  failure counts and mean iterations, but the structural association remains.
+- Notes:
+  - Across both seeds, failure mean syndrome weight is about 296--310 versus 269--273 for
+    successes; active edges are about 2953--3198 versus 2448--2523, and mean degree is about
+    19.8--20.5 versus 18.0--18.3.
+  - Connected-component count is close to one for nearly every shot and has no stable association
+    with iterations or success. Detector-graph fragmentation is therefore not the useful signal
+    in this circuit.
+  - Gross circuits expose only one detector-coordinate component. Temporal/spatial span fields are
+    now null rather than interpreting detector indices as physical coordinates.
+  - These are associations, not yet a validated hardness predictor or a causal explanation. The
+    next step is train/validation/test fitting of a cheap hardness model and an independent test of
+    whether it can guide scheduling without test-set tuning.
+
+```
+ candidate/seed       errors   failures   mean iterations   weight rho   edges rho   degree rho
+ alpha=None seed 1    37/200   37         1238.86           0.408        0.421       0.411
+ alpha=0.90 seed 1    18/200   18          806.28           0.448        0.446       0.433
+ alpha=None seed 2    50/200   49         1424.14           0.379        0.386       0.380
+ alpha=0.90 seed 2    20/200   20          921.13           0.409        0.411       0.400
+```

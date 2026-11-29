@@ -1,0 +1,26 @@
+# Independent-seed replication of the gross-code per-shot hardness study.
+name: qldpc_hardness_seed2
+seed: 20261125
+reference_circuit: bb144_d12_p0005
+shots: 200
+confidence: 0.95
+candidates:
+  - name: alpha_none
+    relay_bp:
+      implementation: f32
+      gamma0: 0.125
+      pre_iter: 80
+      num_sets: 60
+      set_max_iter: 60
+      gamma_dist_interval: [-0.24, 0.66]
+      stop_nconv: 1
+  - name: alpha_0_90
+    relay_bp:
+      implementation: f32
+      alpha: 0.90
+      gamma0: 0.125
+      pre_iter: 80
+      num_sets: 60
+      set_max_iter: 60
+      gamma_dist_interval: [-0.24, 0.66]
+      stop_nconv: 1
