@@ -225,15 +225,15 @@ Transformer 保留为受约束的研究线，但不是当前工程主线。近�
 
 ### WS7：最优性参考与证书
 
-- [ ] 小代码继续使用 exact ML 给出无采样误差的 exact gap。
-- [ ] 将 full-table ML 与 SweepML 的一致性纳入持续测试。
-- [ ] 大代码使用明确标注的高成本近似参考或界限。
-- [ ] 研究至少一种受限噪声族上的解析下界。
-- [ ] 每份证书注明 code、circuit、噪声假设、decoder 输入和统计置信度。
-- [ ] 区分 exact、numerical、sampled 和 analytic 结果。
-- [ ] 不将小规模最优性外推为大规模或真实硬件的全局最优证明。
+- [x] 小代码继续使用 exact ML 给出无采样误差的 exact gap。
+- [x] 将 full-table ML 与 SweepML 的一致性纳入持续测试。
+- [x] 大代码使用明确标注的高成本近似参考或界限。
+- [x] 研究至少一种受限噪声族上的解析下界（已扩展为通用 DEM 不相交陪集打包与 Fano 熵界，`qec_certify.bounds` + `configs/bounds_benchmark.yaml`）。
+- [x] 每份证书注明 code、circuit、噪声假设、decoder 输入和统计置信度。
+- [x] 区分 exact、numerical、sampled 和 analytic 结果。
+- [x] 不将小规模最优性外推为大规模或真实硬件的全局最优证明。
 
-**交付物：** 与实验报告自动关联的 certificate manifest。
+**交付物：** 与实验报告自动关联的 certificate manifest（`build_certificate` 与 [certificates.md](certificates.md) Tier 2 规范已完成）。
 
 ### WS8：实时部署与系统工程
 

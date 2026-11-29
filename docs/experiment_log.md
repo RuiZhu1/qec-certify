@@ -1393,3 +1393,34 @@ Fresh fallback and retry:
  7  empirical_20000   0.0146    0.0113     0.1937     0.968   0.197     7.01e-05
  7  oracle            0.0146    0.0112     0.0000     1.000     -       2.93e-05
 ```
+
+### 2026-11-30 (Phase 3 / M5): Analytic DEM lower bounds and optimality certificate manifests
+- Command: `python -m qec_certify.eval.bounds --config configs/bounds_benchmark.yaml --out runs/bounds_benchmark`
+- Config: `configs/bounds_benchmark.yaml` (`seed: 20261130`, `confidence: 0.95`, `max_blocks: 96`). Evaluates four panels: `repetition_crossover` (`d=3,5,7`, `p=0.02..0.48`), `surface_code_capacity` (`d=3,5` depolarizing, `d=3` biased `eta=10` and correlated `c=0.5`, `d=7` vs `SweepML`), `surface_circuit_level` (`d=3,5,7`, `p=0.005`, `R=d`, 5,000 shots), and `qldpc_reference` (`bb18_d3_p003` and `bb144_d12_p0005`).
+- Commit: `be39b7d` (clean working tree on `feat/m5-analytic-bounds-certificates`).
+- Output: `runs/bounds_benchmark/bounds.json` (untracked; regenerate with the command above).
+- Outcome:
+  1. Every analytic bound satisfies `analytic_lower_bound <= ExactML` across all tested DEMs (and all 25 unit tests in `tests/test_bounds.py`, including random multi-observable hypergraph DEMs).
+  2. On repetition codes (`d=3,5,7`, `p=0.02..0.48`), `coset_packing_lower_bound` matches `ExactMLDecoder.optimal_logical_error_rate` to machine precision (`LB/ML = 1.000000`), while `dem_fano_lower_bound` transitions above zero in the high-noise regime (`0.1133` at `d=3, p=0.40`; `0.1957` at `d=3, p=0.48`; `0.1174` at `d=5, p=0.48`).
+  3. On rotated surface code capacity (`d=3`), `coset_packing` attains `28.6%–35.2%` of `ExactML` under depolarizing noise (`p=0.005..0.10`), `26.9%` under `BiasedPauli(p=0.05, bias=10)`, and `41.7%` under `CorrelatedPairs(p=0.05, correlation=0.5)`. On `d=5` (`p=0.005..0.10`) it attains `6.65%–8.89%` of `ExactML`, and on `d=7, p=0.05` it achieves `2.88e-05` vs `SweepML` `5.0e-04` (`5.76%`).
+  4. Where Tier 1 exact ML is intractable, `coset_packing` recovers exact minimum fault distances and produces fast analytic certificates: `d=3,5,7` circuit-level surface codes (`min_w = 3, 5, 7`, `LB = 1.49e-03, 7.23e-05, 3.08e-06`), `bb18_d3_p003` (`min_w = 4`, `44` blocks, `LB = 1.50e-04` vs `Relay-BP` `0.030` and `BP+LSD` `0.102`), and `bb144_d12_p0005` (`min_w = 12`, `34` blocks, `LB = 4.09e-10` computed in `2.50 s` over `67,752` merged mechanisms).
+- Limitations (honest tightness assessment):
+  - Because `coset_packing` sums only pairwise-disjoint logical blocks and omits overlapping entropic multiplicity paths, `LB / ML` loosens combinatorially with distance `d`.
+  - `dem_fano_lower_bound` returns `0.0` on sparse/degenerate codes with large syndrome nullity (`nullity > 0`) at sub-threshold `p`. Closing the large-distance combinatorial slack remains open for future Tier-2 extensions.
+
+```
+ panel                   code                  p       analytic_LB   ExactML / achieved          LB/ML
+ repetition_crossover    repetition_d3         0.10    1.2741e-02    ML=1.274e-02 (exact)        1.000
+ repetition_crossover    repetition_d5         0.48    1.9053e-01    ML=1.905e-01 (Fano=0.1174)  1.000
+ surface_code_capacity   rotated_surface_d3    0.01    1.8953e-04    ML=6.553e-04 (exact)        0.289
+ surface_code_capacity   rotated_surface_d3    0.05    4.7906e-03    ML=1.521e-02 (exact)        0.315
+ surface_code_capacity   d3 biased(eta=10)     0.05    9.8322e-05    ML=3.654e-04 (exact)        0.269
+ surface_code_capacity   d3 correlated(c=0.5)  0.05    6.2762e-03    ML=1.504e-02 (exact)        0.417
+ surface_code_capacity   rotated_surface_d5    0.05    3.8269e-04    ML=5.114e-03 (exact)        0.075
+ surface_code_capacity   rotated_surface_d7    0.05    2.8788e-05    SweepML=5.000e-04 (2000sh)  0.058
+ surface_circuit_level   rotated_surface_d3    0.005   1.4898e-03    mwpm_corr=1.400e-02         -
+ surface_circuit_level   rotated_surface_d5    0.005   7.2345e-05    mwpm_corr=1.040e-02         -
+ surface_circuit_level   rotated_surface_d7    0.005   3.0821e-06    mwpm_corr=7.200e-03         -
+ qldpc_reference         bb18_d3_p003          0.003   1.5009e-04    relay_bp=3.000e-02          -
+ qldpc_reference         bb144_d12_p0005       0.005   4.0927e-10    (min_w=12, 34 blks, 2.50s)  -
+```

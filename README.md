@@ -140,8 +140,8 @@ qec-certify/
 - Tier 1 replaced by best available near-optimal reference (e.g. tensor-network or high-effort approximate ML) with clearly stated caveats
 
 **M5. Theory track (parallel, not code-gated).**
-- Formalize what a certificate means (`docs/certificates.md`)
-- Derive and implement at least one analytic lower bound for a restricted noise family and compare against Tier 1 numerics
+- Implemented: formalized certificate schema (`docs/certificates.md`) and Tier-2 analytic lower bounds (`qec_certify.bounds`: disjoint logical coset-packing involution bound, DEM syndrome-nullity Fano bound, and code-capacity hashing references), benchmarked against Tier 1 ExactML/SweepML, circuit-level MWPM, and qLDPC DEMs (`configs/bounds_benchmark.yaml`, `python -m qec_certify.eval.bounds`)
+- Open extensions: tighter multi-cut / overlapping-coset bounds to narrow the combinatorial gap at large distance (`d >= 5`)
 
 **M6. Write-up.** Reproducible figures, arXiv-ready draft, cleaned release.
 
@@ -207,6 +207,9 @@ python -m qec_certify.eval.qldpc_sweep --config configs/qldpc_robustness.yaml --
 python experiments/analyze_qldpc_sweep.py runs/qldpc_robustness/sweep.json --out runs/qldpc_robustness/analysis.json
 python -m qec_certify.eval.qldpc --config configs/qldpc_fallback.yaml --out runs/qldpc_fallback
 python -m qec_certify.eval.qldpc --config configs/qldpc_retry.yaml --out runs/qldpc_retry
+
+# 6. Analytic lower bounds and optimality certificates (M5)
+python -m qec_certify.eval.bounds --config configs/bounds_benchmark.yaml --out runs/bounds_benchmark
 
 # Figures: scripts in experiments/ read these outputs
 python experiments/plot_m3_structure.py runs/m3_biased/baselines.json runs/m3_correlated/baselines.json --out runs/m3_structure.png
