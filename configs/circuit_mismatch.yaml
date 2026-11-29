@@ -1,0 +1,29 @@
+# Circuit-level noise mismatch and unlabeled syndrome DEM calibration benchmark.
+name: circuit_mismatch
+seed: 20261130
+code:
+  family: rotated_surface
+  distance: [3, 5, 7]
+memory_basis: Z
+rounds:
+  3: 3
+  5: 5
+  7: 7
+shots:
+  3: 10000
+  5: 10000
+  7: 10000
+confidence: 0.95
+assumed_uniform_p: 0.005
+calibration_shots: [1000, 5000, 20000]
+prior_shots: 200.0
+offset_noise_seed_by_distance: true
+true_noise:
+  p: 0.003
+  after_clifford_depolarization: 0.003
+  before_round_data_depolarization: 0.002
+  before_measure_flip_probability: 0.015
+  after_reset_flip_probability: 0.010
+  heterogeneity: 1.1
+  drift: 0.8
+  noise_seed: 20261130

@@ -5,6 +5,7 @@ layer into :func:`qec_certify.codes.code_capacity_circuit`. Descriptors are defi
 ``docs/noise_descriptors.md`` and do not apply to ``CircuitLevelNoise``.
 """
 
+from qec_certify.noise.calibration import calibrate_dem_from_syndromes, dem_edge_discrepancy
 from qec_certify.noise.circuit_level import CircuitLevelNoise
 from qec_certify.noise.descriptors import describe
 from qec_certify.noise.grid import ExperimentNoise, noise_grid
@@ -30,6 +31,8 @@ __all__ = [
     "ExperimentNoise",
     "NoiseModel",
     "as_noise_model",
+    "calibrate_dem_from_syndromes",
+    "dem_edge_discrepancy",
     "describe",
     "make_noise",
     "nearest_neighbour_pairs",

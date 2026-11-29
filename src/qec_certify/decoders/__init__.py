@@ -10,7 +10,11 @@ from qec_certify.decoders.mwpm import MWPMDecoder
 from qec_certify.decoders.predictive import PredictiveFallbackDecoder
 from qec_certify.decoders.relay import RelayBPDecoder
 from qec_certify.decoders.streaming import CausalReplayDecoder, StreamingDecoder
-from qec_certify.decoders.window import DelayedCommitMWPMDecoder, SlidingWindowMWPMDecoder
+from qec_certify.decoders.window import (
+    DelayedCommitMWPMDecoder,
+    OverlappingWindowMWPMDecoder,
+    SlidingWindowMWPMDecoder,
+)
 
 __all__ = [
     "BPLSDDecoder",
@@ -22,6 +26,7 @@ __all__ = [
     "FailureFallbackDecoder",
     "LookupTableDecoder",
     "MWPMDecoder",
+    "OverlappingWindowMWPMDecoder",
     "PredictiveFallbackDecoder",
     "RelayBPDecoder",
     "SlidingWindowMWPMDecoder",
