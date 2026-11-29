@@ -1264,3 +1264,51 @@ Fresh fallback and retry:
  alpha=None seed 2    50/200   49         1424.14           0.379        0.386       0.380
  alpha=0.90 seed 2    20/200   20          921.13           0.409        0.411       0.400
 ```
+
+### 2026-11-30: Independent test shows pre-decode syndrome hardness routing fails to improve LER or tail latency
+- Command: `python -m qec_certify.eval.hardness_predict --config configs/qldpc_hardness_predict.yaml --out runs/qldpc_hardness_predict`
+- Config: `configs/qldpc_hardness_predict.yaml`. Logistic model on (`syndrome_weight`, `active_edges`,
+  `mean_degree`) trained on `runs/qldpc_hardness/hardness.json` (seed 20261124), threshold-calibrated
+  on `runs/qldpc_hardness_seed2/hardness.json` (seed 20261125) for `alpha_0_90`, and evaluated once on
+  a fresh held-out test split (`seed: 20261126`, 200 shared shots, `bb144_d12_p0005`, full 200-shot
+  `offline_batch1` timing with 2 warmup shots).
+- Commit: `8a5f1f5` (clean working tree on `feat/hardness-predict-evaluation`).
+- Output: `runs/qldpc_hardness_predict/hardness_prediction.json` (untracked; regenerate with the
+  command above).
+- Outcome (negative result, decisive stop on static pre-decode routing to BP+LSD-0):
+  1. Out-of-sample discrimination degrades across seeds: ROC-AUC is 0.781 on train, 0.846 on
+     validation, and 0.665 on the held-out test split (18/200 actual Relay failures).
+  2. Unweighted `balanced_accuracy` calibration (`threshold = 0.10`, `relay_bp_predictive`) routes
+     63/200 shots (31.5%, including 54 false positives where Relay converged) directly to `BP+LSD-0`
+     without running Relay. Because `BP+LSD-0` is both far less accurate (103/200 = 0.515 LER) and
+     slower on average (mean 4937 ms vs Relay 1409 ms), pre-emptive routing degrades LER from
+     21/200 (0.105) to 68/200 (0.340; 47 regressions vs 0 improvements, McNemar `p = 1.42e-14`) and
+     increases mean/p99 latency from 1409/6830 ms to 3149/13163 ms.
+  3. Conservative validation FPR-capped calibration (`conservative_max_fpr = 0.02`, selecting
+     `threshold = 0.30`) keeps held-out false-positive rate controlled at 1.65% (3/182) and avoids
+     significant LER loss (`relay_bp_predictive_conservative`: 24/200 vs 21/200, `p = 0.25`;
+     `relay_bp_predictive_hybrid`: 20/200 vs `relay_bp` 21/200, `p = 1.0`, and vs
+     `relay_bp_fallback` 17/200, `p = 0.25`). However, held-out failure recall at `threshold = 0.30`
+     drops to 0.0% (0/18 true failures caught), so neither mean nor p99 latency improves (conservative
+     p99 7256 ms vs pure Relay 6830 ms; hybrid p99 18684 ms vs reactive fallback 15332 ms).
+  4. Reactive post-failure fallback (`relay_bp_fallback`) remains strictly superior among software
+     routing options: 100% failure recall with 0% false-positive rate, rescuing 4 errors with 0
+     regressions (17/200 = 0.085 LER).
+- Notes:
+  - Prior `PredictiveFallbackDecoder` issues (executing primary Relay on routed shots and masking
+    unrouted primary failures in `last_final_success`) were fixed and regression-tested in `8a5f1f5`
+    before running the held-out test.
+  - Stop decision: static pre-decode syndrome-density features lack upper-tail precision to skip
+    Relay-BP safely when the fallback decoder is weaker and slower per shot. Future tail-latency work
+    requires native iteration acceleration or in-flight BP residual/oscillation signals rather than
+    pre-decode graph-count filtering.
+
+```
+ decoder                            errors    LER     routed   final_fail   mean_ms   p50_ms   p95_ms    p99_ms
+ relay_bp                           21/200    0.105     0      18           1408.7     564.1    6434.0    6829.5
+ relay_bp_fallback (reactive)       17/200    0.085    18       0           2027.8     549.6   11742.8   15332.4
+ relay_bp_predictive (balanced)     68/200    0.340    63       9           3148.9    1264.2    8327.9   13163.1
+ relay_bp_predictive_conservative   24/200    0.120     3      18           1840.7     913.3    6959.0    7256.4
+ relay_bp_predictive_hybrid         20/200    0.100    21       0           2764.1    1026.4   13187.5   18684.3
+ bp_lsd                            103/200    0.515     -       -           4936.9    4298.1    9803.4   20548.1
+```
