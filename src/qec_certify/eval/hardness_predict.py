@@ -233,9 +233,7 @@ def run_hardness_prediction_experiment(config: dict[str, Any]) -> dict[str, Any]
         "pairwise_comparisons": _pairwise_comparisons(predictions, data.observable_flips),
     }
     if conservative_model is not None and conservative_metrics is not None:
-        conservative_metrics["test"] = evaluate_hardness_model(
-            conservative_model, test_X, failures
-        )
+        conservative_metrics["test"] = evaluate_hardness_model(conservative_model, test_X, failures)
         result["conservative_model"] = conservative_model.to_dict()
         result["conservative_model_metrics"] = conservative_metrics
     return result

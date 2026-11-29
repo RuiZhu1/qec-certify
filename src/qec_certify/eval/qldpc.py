@@ -51,9 +51,7 @@ def decoder_diagnostics(decoder: Decoder) -> dict[str, float | int]:
         }
         if hasattr(decoder, "last_primary_attempted"):
             diagnostics["primary_attempted"] = int(decoder.last_primary_attempted.sum())
-            diagnostics["preemptive_fallback_calls"] = int(
-                decoder.last_preemptive_fallback.sum()
-            )
+            diagnostics["preemptive_fallback_calls"] = int(decoder.last_preemptive_fallback.sum())
             diagnostics["preemptive_fallback_rate"] = (
                 float(decoder.last_preemptive_fallback.mean()) if len(success) else 0.0
             )
