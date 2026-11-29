@@ -178,6 +178,11 @@ python -m qec_certify.eval.baselines --config configs/m4_streaming_window.yaml -
 python -m qec_certify.eval.baselines --config configs/m4_delayed_window.yaml --out runs/m4_delayed_window --workers 3
 python -m qec_certify.eval.baselines --config configs/m4_window_sweep.yaml --out runs/m4_window_sweep --workers 4
 python experiments/analyze_m4_window_sweep.py runs/m4_window_sweep/baselines.json --out runs/m4_window_sweep/paired_analysis.json
+python -m qec_certify.eval.baselines --config configs/m4_overlapping_window_sweep.yaml --out runs/m4_overlapping_window_sweep --workers 4
+python experiments/analyze_m4_window_sweep.py runs/m4_overlapping_window_sweep/baselines.json --out runs/m4_overlapping_window_sweep/paired_analysis.json
+python -m qec_certify.eval.baselines --config configs/m4_overlapping_window_long.yaml --out runs/m4_overlapping_window_long --workers 4
+python experiments/analyze_m4_window_sweep.py runs/m4_overlapping_window_long/baselines.json --out runs/m4_overlapping_window_long/paired_analysis.json
+python -m qec_certify.eval.mismatch --config configs/circuit_mismatch.yaml --out runs/circuit_mismatch
 
 # 5. Public qLDPC reference circuits: BP+OSD and Relay-BP
 python -m qec_certify.eval.qldpc --config configs/qldpc_bb18.yaml --out runs/qldpc_bb18
@@ -233,7 +238,17 @@ algorithms are explicitly marked unsupported rather than silently falling back t
 only fully internal errors from the oldest round. Newer and boundary-crossing components remain
 in the tail, and committed logical flips are XORed with that tail. Its partial-window mode is
 `delayed_commit_boundary`, a causal heuristic rather than exact incremental MWPM; accuracy is
-again reported separately as `streaming_ler`. Window widths can be lists, including per-distance
+again reported separately as `streaming_ler`.
+`streaming_method: overlapping_window` implements a two-region overlapping window
+(`OverlappingWindowMWPMDecoder`) with a closed past boundary (excluding mechanisms touching
+already-committed rounds while neutralizing matched in-window endpoints in a residual syndrome
+buffer) and an open future boundary (deferring observable assignment on boundary-crossing edges).
+Its partial-window mode is `two_region_overlapping_window`, while full-shot windows remain
+`exact_full_history`.
+`eval.mismatch` evaluates circuit-level MWPM and correlated MWPM under hardware noise mismatch
+(uncalibrated uniform prior, channel-calibrated prior, stale pre-drift prior, oracle DEM, and
+unlabeled syndrome-only empirical DEM calibration via `calibrate_dem_from_syndromes`).
+Window widths can be lists, including per-distance
 lists; all widths at a distance reuse the same test shots. `streaming_comparison` records total
 prediction disagreements and the two paired directions `offline_correct_streaming_wrong` and
 `offline_wrong_streaming_correct`, enabling McNemar-style comparisons against full history.
