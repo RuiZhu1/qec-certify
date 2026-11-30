@@ -108,7 +108,8 @@ qec-certify/
 │   ├── eval/                   # metrics, gap ratio, CI computation
 │   └── utils/
 ├── configs/                    # YAML experiment configs
-├── experiments/                # scripts that reproduce each figure
+├── experiments/                # figure plotting scripts & arXiv submission bundler
+├── paper/                      # arXiv REVTeX technical report (main.tex, references.bib)
 ├── notebooks/
 ├── tests/
 └── .github/workflows/ci.yml
@@ -143,7 +144,7 @@ qec-certify/
 - Implemented: formalized certificate schema (`docs/certificates.md`) and Tier-2 analytic lower bounds (`qec_certify.bounds`: disjoint logical coset-packing involution bound, DEM syndrome-nullity Fano bound, and code-capacity hashing references), benchmarked against Tier 1 ExactML/SweepML, circuit-level MWPM, and qLDPC DEMs (`configs/bounds_benchmark.yaml`, `python -m qec_certify.eval.bounds`)
 - Open extensions: tighter multi-cut / overlapping-coset bounds to narrow the combinatorial gap at large distance (`d >= 5`)
 
-**M6. Write-up.** Reproducible figures (`experiments/build_all_figures.py`), automated summary synthesis (`qec_certify.eval.report`), and hybrid residual decoder governance (`qec_certify.eval.hybrid`).
+**M6. Write-up.** Reproducible figures (`experiments/build_all_figures.py`), automated summary synthesis (`qec_certify.eval.report`), hybrid residual decoder governance (`qec_certify.eval.hybrid`), and compiled arXiv manuscript + submission tarball (`paper/main.tex`, `experiments/build_arxiv_bundle.py`).
 
 ## 6. Installation
 
@@ -225,6 +226,9 @@ python experiments/plot_m4_mismatch_calibration.py runs/circuit_mismatch/mismatc
 python experiments/plot_m5_bounds_tightness.py runs/bounds_benchmark/bounds.json --out runs/figures/fig6_m5_bounds_tightness.png
 python experiments/plot_qldpc_tradeoffs.py --sweep runs/qldpc_robustness_fresh/sweep.json --hardness runs/qldpc_hardness_predict/hardness_prediction.json --out runs/figures/fig7_qldpc_tradeoffs.png
 python experiments/plot_m6_hybrid_governance.py runs/hybrid_decoder/hybrid.json --out runs/figures/fig8_m6_hybrid_governance.png
+
+# Manuscript: compile paper/main.pdf with BibTeX and build arXiv submission tarball
+python experiments/build_arxiv_bundle.py --paper-dir paper --figures-dir runs/figures --out-tar runs/arxiv_submission.tar.gz
 ```
 
 Circuit-level JSON results include `experiment` and `rounds`. `ler_per_round` and its CI use
