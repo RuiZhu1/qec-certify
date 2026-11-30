@@ -1,0 +1,419 @@
+\documentclass[aps,pra,reprint,superscriptaddress,nofootinbib,longbibliography,floatfix]{revtex4-2}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+
+\newtheorem{proposition}{Proposition}
+
+\newcommand{\ler}{\mathrm{LER}}
+\newcommand{\GF}{\mathbb{F}_2}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\begin{document}
+
+\title{Optimality References, Analytic Lower Bounds, and Noise-Aware Governance\\for Quantum Error-Correction Decoders}
+
+\author{Rui Zhu}
+\affiliation{Technion -- Israel Institute of Technology, Haifa, Israel}
+
+\date{November 30, 2026}
+
+\begin{abstract}
+Learned decoders for quantum error correction (QEC) routinely outperform vanilla minimum-weight perfect matching (MWPM), yet empirical benchmarks rarely establish how far any practical decoder sits from the true optimum, whether small-distance neural gains reflect generalization rather than lookup memorization, or whether learned overrides still add value once classical decoders track realistic circuit noise. We present \code{qec-certify}, an open, seed-isolated benchmarking and certification framework built around three explicit reference tiers over detector error models (DEMs): Tier~0 practical decoders and an empirical lookup-table control; Tier~1 exact maximum-likelihood (ML) references via full syndrome enumeration (\code{ExactMLDecoder}) and frontier tensor-network sweep contraction (\code{SweepMLDecoder}, reaching distance $d=11$ under code-capacity depolarizing noise); and Tier~2 analytic DEM lower bounds combining a disjoint coset-packing involution bound with a syndrome-nullity Fano inequality. Under code-capacity depolarizing noise ($d=3\ldots 11$), MWPM's gap to exact ML widens geometrically with distance ($1.170\times$ at $d=3$ to $6.357\times$ at $d=11$ at $p=0.05$). At $d=3$, the approach of a multilayer perceptron (MLP) to ML ($1.002\times$ at $p=0.05$) is statistically matched by a 256-entry lookup table ($1.000\times$); genuine neural generalization appears at $d=5$ for $p \ge 0.05$ ($1.266\times$ vs.\ lookup $1.408\times$ and MWPM $1.635\times$) before succumbing to rare-event data starvation at $p=0.01$ ($3.270\times$). Across all tested DEMs, our coset-packing lower bound recovers exact ML on repetition codes ($\mathrm{LB}/\mathrm{ML}=1.000$), reaches $26.9\%\text{--}41.7\%$ of exact ML at $d=3$ surface-code capacity, and yields fast analytic floors on intractable circuit-level surface codes ($d=3,5,7$) and bivariate bicycle (BB) quantum LDPC circuits (\code{bb18} and \code{bb144} gross code, computed over $67{,}752$ merged mechanisms in $2.50\,\mathrm{s}$). In circuit-level memory ($R=3d$), a two-region overlapping-window decoder eliminates the severe partial-window degradation of heuristic boundary commits ($d=7, W=5$: $\ler=0.1040$ vs.\ full-history $0.1035$, McNemar $p=1.00$, compared to $0.3080$ for delayed commit) while cutting $p_{99}$ per-round latency at $d=7, R=21$ from $173.2\,\mu\mathrm{s}$ to $61.6\,\mu\mathrm{s}$. Under unknown gate/measurement noise asymmetries, qubit heterogeneity, and round drift, unlabeled syndrome-only parity-moment calibration closes the full mismatch gap within $20{,}000$ shots ($8\text{--}197\,\mathrm{ms}$), matching oracle correlated MWPM across $d=3,5,7$ ($\ler = 0.0227, 0.0203, 0.0113$ vs.\ $0.0226, 0.0215, 0.0112$; $p\ge 0.104$). On the gross $[[144,12,12]]$ qLDPC circuit, seeded fresh-state evaluation confirms that Relay-BP significantly outperforms BP+LSD-0 across $p\in\{0.003,0.005\}$, yet native non-convergent trajectories cause heavy tails ($\sim 6.6\,\mathrm{s}$ $p_{99}$) that static pre-decode graph-density routing fails to rescue ($0.105 \to 0.340$ LER under balanced routing, $p=1.42\times 10^{-14}$). Finally, on $d=5$ mismatched circuits ($20{,}000$ training shots), a raw MLP collapses to $\ler=0.2337\pm 0.0075$, whereas matching-guided \code{ResidualMLPDecoder} remains safe ($\ler=0.0214\pm 0.0002$) but yields zero statistically meaningful gain over unlabeled syndrome-calibrated correlated MWPM ($0.0213\pm 0.0003$, McNemar $p=1.00$) at $\approx 8.9\times$ higher single-shot latency.
+\end{abstract}
+
+\maketitle
+
+\section{Introduction}
+\label{sec:intro}
+
+Neural decoders have recently demonstrated strong empirical accuracy on both simulated and experimental superconducting quantum processors~\cite{bausch2024alphaqubit}. Yet high benchmark accuracy relative to a baseline decoder leaves four structural scientific questions open whenever decoders are compared across code families, circuit depths, and hardware regimes:
+\begin{enumerate}
+    \item[\textbf{RQ1}] \emph{(Gap to optimal)} How close is a practical or learned decoder's logical error rate (LER) to the Bayes-optimal maximum-likelihood (ML) decoder of the underlying noise channel?
+    \item[\textbf{RQ2}] \emph{(Noise structure)} Which quantitative descriptors of the physical channel---such as Pauli $Z/X$ bias or multi-qubit correlations---drive the suboptimality of matching decoders and the closing of that gap?
+    \item[\textbf{RQ3}] \emph{(Memorization vs.\ generalization)} As code distance grows, when does a learned decoder genuinely generalize across unseen syndromes rather than reproducing a lookup table over frequent error configurations?
+    \item[\textbf{RQ4}] \emph{(Certifiable floors and governance)} Can fast analytic lower bounds certify optimality bands beyond ML tractability, and do neural residuals remain competitive once classical decoders adapt to unknown circuit noise from unlabeled syndromes?
+\end{enumerate}
+
+Answering these questions requires separating \emph{reference truth} from \emph{deployable approximation} and documenting negative results with the same precision as positive gains. In this report, we synthesize the design, mathematical guarantees, and full benchmark suite of \code{qec-certify} across code-capacity topological codes, circuit-level surface-code memory under drift and streaming constraints, public bivariate bicycle (BB) quantum low-density parity-check (qLDPC) circuits~\cite{bravyi2024high,muller2025relay}, and a neural-vs-classical governance benchmark.
+
+Our principal contributions are as follows:
+\begin{itemize}
+    \item \textbf{Three-tier reference hierarchy and memorization control (Secs.~\ref{sec:framework}--\ref{sec:capacity}).} Using Stim~\cite{gidney2021stim} detector error models (DEMs), we pair Tier~0 classical baselines (MWPM, correlated MWPM~\cite{higgott2025sparse}, BP+OSD~\cite{roffe2020decoding}, BP+LSD~\cite{hillmann2025localized}, Union-Find~\cite{delfosse2021almost}, Relay-BP~\cite{muller2025relay}) and a general-width \code{LookupTableDecoder} with Tier~1 exact ML references via syndrome-table enumeration and exact tensor sweep contraction (\code{SweepMLDecoder}) up to $d=11$. This separates $d=3$ table memorization from $d=5$ generalization and quantifies how Pauli bias $\eta$ compresses matching suboptimality while two-qubit correlations amplify it.
+    \item \textbf{Tier-2 analytic DEM lower bounds and certificates (Sec.~\ref{sec:bounds}).} We prove and implement two decoder-agnostic lower bounds valid for arbitrary DEMs of independent mechanisms: a disjoint coset-packing involution bound (\code{coset\_packing\_\allowbreak lower\_bound}) with conservative quantized log-likelihood ratio (LLR) dynamic programming for large blocks, and a syndrome-nullity Fano inequality (\code{dem\_fano\_\allowbreak lower\_bound}). The packing bound matches exact ML on repetition codes, recovers $26.9\%\text{--}41.7\%$ of exact ML at $d=3$ surface-code capacity, and certifies fault distances and lower floors on intractable circuit-level surface ($d=3,5,7$) and qLDPC (\code{bb18}, \code{bb144}) DEMs within seconds.
+    \item \textbf{Two-region overlapping-window streaming and unlabeled syndrome calibration (Sec.~\ref{sec:circuit}).} We show empirically why naive boundary projection and heuristic \code{delayed\_commit} windowing fail paired McNemar tests on multi-round circuits, and eliminate that degradation via \code{OverlappingWindowMWPMDecoder}, matching full-history accuracy at $W=d$ while lowering $d=7$ ($R=21$) $p_{99}$ round latency by $2.8\times$. Under unknown gate/readout asymmetries, qubit heterogeneity, and round drift, second-order syndrome parity calibration (\code{calibrate\_dem\_\allowbreak from\_syndromes}, adapting Spitz \emph{et al.}~\cite{spitz2018adaptive}) matches oracle correlated MWPM across $d=3,5,7$ using only unlabeled detection events.
+    \item \textbf{Decisive negative results and governance criteria (Secs.~\ref{sec:qldpc}--\ref{sec:governance}).} On gross $[[144,12,12]]$ BB circuits, isolated fresh-state runs confirm Relay-BP's accuracy lead over BP+LSD-0, reveal heavy tails from native $3680$-iteration non-convergence ($\sim 6.6\,\mathrm{s}$), and rule out both hard iteration truncation and static pre-decode graph-density routing (ROC-AUC dropping from $0.846$ in validation to $0.665$ on test). Finally, a matched-edge \code{ResidualMLPDecoder} prevents $d=5$ raw-MLP collapse ($\ler=0.2337\to 0.0214$) but offers zero accuracy gain over unlabeled syndrome-calibrated correlated MWPM ($\ler=0.0213$) under $20{,}000$-shot training budgets.
+\end{itemize}
+
+\begin{table*}[t]
+\caption{\label{tab:tiers}Three-tier reference hierarchy implemented in \code{qec-certify}. Every certificate records code, noise model, decoder assumptions, and exact/sampled/analytic epistemic status.}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{ruledtabular}
+\begin{tabular}{lp{4.7cm}p{3.4cm}p{7.4cm}}
+Tier & Component & Regime & Meaning / Guarantee \\
+\hline
+Tier 0 & MWPM, Corr-MWPM, BP+OSD/LSD, UF, Relay-BP & Arbitrary DEM sizes & Practical classical upper bounds (achievable LER) \\
+Tier 0 & \code{LookupTableDecoder} (arbitrary width $D$) & Code capacity \& circuit & Empirical majority-vote control (memorization floor) \\
+Tier 1 & \code{ExactMLDecoder} ($2^{D+L}$ table, $D+L\le 26$) & Repetition; surface $d\le 5$ & Exact optimal LER $\sum_s [P(s)-\max_\ell P(s,\ell)]$ \\
+Tier 1 & \code{SweepMLDecoder} (frontier contraction) & Surface cap.\ up to $d\le 11$ & Exact per-shot ML decision (sampled LER + Wilson CI) \\
+Tier 2 & \code{coset\_packing} \& \code{dem\_fano} bounds & Arbitrary DEM (incl.\ qLDPC) & Provable analytic floor $\ler_{\mathrm{ML}}(\mathrm{DEM}) \ge \ler_{\mathrm{LB}}$ \\
+\end{tabular}
+\end{ruledtabular}
+\end{table*}
+
+\section{Reference Framework, Noise Descriptors, and Evaluation Protocol}
+\label{sec:framework}
+
+\subsection{Merged Detector Error Models}
+
+Every code and noise circuit in \code{qec-certify} is compiled to a Stim~\cite{gidney2021stim} detector error model (DEM), representing $M$ independent Bernoulli fault mechanisms acting on $D$ spacetime detectors and $L_{\mathrm{obs}}$ logical observables. Folding duplicate $(\mathbf{s}, \boldsymbol{\ell}) \in \GF^D \times \GF^{L_{\mathrm{obs}}}$ symptoms via XOR convolution, $p_{a\oplus b} = p_a(1-p_b) + p_b(1-p_a)$, produces $M'$ canonical merged mechanisms $(e_1, \dots, e_{M'})$ with independent firing probabilities $p_i \in (0, 1/2]$ and linear $\GF$ maps $H_D \in \GF^{D \times M'}$ and $H_L \in \GF^{L_{\mathrm{obs}} \times M'}$ generating syndrome $\mathbf{S} = H_D \mathbf{E}$ and logical flip $\mathbf{L} = H_L \mathbf{E}$.
+
+\subsection{Code-Capacity Channel Models and Descriptors}
+
+For rotated surface codes ($d\in\{3,\dots,11\}$) and repetition codes ($d\in\{3,5,7\}$) in code-capacity memory, we consider three exact Pauli channel families instantiated cleanly inside Stim DEMs:
+\begin{enumerate}
+    \item \emph{Depolarizing}: single-qubit $X,Y,Z$ errors each with probability $p/3$.
+    \item \emph{Biased Pauli}~\cite{tuckett2018ultrahigh}: error rate $p$ partitioned by ratio $\eta = P(Z)/(P(X)+P(Y))$ with $P(X)=P(Y)$.
+    \item \emph{Correlated pairs}: independent single-qubit depolarizing channels combined with nearest-neighbor two-qubit Pauli pair channels parameterized by $c \in [0,1]$, the fraction of first-order bulk error weight contributed by pair events.
+\end{enumerate}
+
+To place different noise families onto common physical axes (\code{docs/noise\_\allowbreak descriptors.md}), we compute exact marginal Pauli distributions on a bulk qubit $a$ and an adjacent bulk pair $(a,b)$ by summing out all remaining qubits:
+\begin{align}
+    \varepsilon &= 1 - P(E_a = I), \\
+    \eta &= \frac{P(E_a = Z)}{P(E_a = X) + P(E_a = Y)}, \\
+    H(E_a) &= -\!\!\sum_{P\in\{I,X,Y,Z\}}\!\! P(E_a = P)\log_2 P(E_a = P), \\
+    I(E_a; E_b) &= H(E_a) + H(E_b) - H(E_a, E_b).
+\end{align}
+For i.i.d.\ Pauli noise, $I(E_a; E_b)=0$ and $1 - H(E_a)$ locates the code-capacity hashing margin ($H=1$ bit at depolarizing $p \approx 0.189$~\cite{cover2006elements}); for nearest-neighbor correlated noise, boundary qubits experience fewer pair channels and give $I(E_a; E_b) > 0$.
+
+\subsection{Decoders, Memorization Controls, and Tier~1 Exact ML}
+
+Table~\ref{tab:tiers} summarizes the three reference tiers. Tier~0 comprises MWPM and correlated MWPM via PyMatching~2.4~\cite{higgott2025sparse}, BP+OSD~\cite{roffe2020decoding} and BP+LSD-0~\cite{hillmann2025localized} and Union-Find~\cite{delfosse2021almost} via \code{ldpc}~2.4, and public Rust Relay-BP~0.2.2~\cite{muller2025relay}. Alongside classical decoders, \code{LookupTableDecoder} records exact training counts per syndrome (packing binary rows into integer or byte-view hash keys to support arbitrary detector counts $D > 62$), predicting the empirical majority observable flip on seen syndromes and falling back to MWPM on ties or unseen syndromes.
+
+At Tier~1, \code{ExactMLDecoder} enumerates all $2^{D+L_{\mathrm{obs}}}$ joint entries $P(\mathbf{s}, \boldsymbol{\ell})$ whenever $D+L_{\mathrm{obs}}\le 26$ and returns both the exact optimal decision rule and its exact noise-averaged error rate $\ler_{\mathrm{ML}} = \sum_{\mathbf{s}} [P(\mathbf{s}) - \max_{\boldsymbol{\ell}} P(\mathbf{s}, \boldsymbol{\ell})]$ free of Monte Carlo variance. For moderate distances beyond table memory ($d=7,9,11$ rotated surface codes), \code{SweepMLDecoder} evaluates exact $P(\mathbf{s}, \boldsymbol{\ell})$ per observed shot by ordering DEM mechanisms column-by-column and contracting open-detector tensor frontiers~\cite{bravyi2014efficient}. Frontier width satisfies $w \le d+3$ for code-capacity depolarizing and biased noise ($w=14$ at $d=11$) and $w \approx 2d+2$ under nearest-neighbor correlations ($w=16$ at $d=7$). Under a unified tie tolerance (\code{TIE\_RTOL}), \code{SweepMLDecoder} agrees with \code{ExactMLDecoder} to $\le 10^{-11}$ in $\log P(\mathbf{s},\boldsymbol{\ell})$ and matches every decision across $200{,}000$ sampled $d=5$ shots~\cite{bravyi2014efficient}.
+
+\subsection{Statistical Separation, Timing Discipline, and Provenance}
+
+Every experiment is defined by a versioned YAML configuration with separated \code{train}, \code{val}, and \code{test} random seeds and full SHA-256 / \code{git\_commit} provenance stored in JSON outputs. Sampled LERs carry two-sided 95\% Wilson score confidence intervals~\cite{wilson1927probable}. Head-to-head decoder comparisons on shared shots use exact two-sided McNemar tests~\cite{mcnemar1947note} over discordant counts $(n_{10}, n_{01})$ rather than overlapping marginal intervals. Offline \code{batch=1} latency distributions ($p_{50}, p_{95}, p_{99}$ including Python call overhead) are strictly separated from batch-parallel evaluation wall time and causal per-round streaming benchmarks. An automated synthesis CLI (\code{qec\_certify.eval.report}) compiles milestone JSONs into audit tables (\code{runs/summary\_report.md}) without manual transcription.
+
+\section{Code-Capacity Optimality Gaps, Memorization vs.\ Generalization, and Noise Structure}
+\label{sec:capacity}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig1_m1_scaling.pdf}
+    \caption{\label{fig:m1_scaling}Code-capacity depolarizing optimality gap $G = \ler / \ler_{\mathrm{ML}}$ across rotated surface code distances $d \in \{3,5,7,9,11\}$ ($200{,}000$ shared shots per panel; exact ML via \code{SweepMLDecoder}). Error bars denote conservative 95\% log-ratio intervals. Below threshold ($p=0.05$), MWPM degrades geometrically from $1.170\times$ ($d=3$) to $6.357\times$ ($d=11$), while correlated MWPM limits the $d=11$ gap to $2.714\times$.}
+\end{figure*}
+
+Figure~\ref{fig:m1_scaling} establishes our baseline answer to \textbf{RQ1} on code-capacity depolarizing rotated surface codes ($200{,}000$ shared shots per $(d,p)$ cell). At fixed physical error rate below threshold, the suboptimality ratio $G = \ler / \ler_{\mathrm{ML}}$ grows geometrically with distance $d$: at $p=0.10$, plain MWPM yields $G = 1.119, 1.442, 1.841, 2.424, 3.148$ for $d=3,5,7,9,11$ (approximately $1.3\times$ per step of $\Delta d=2$), reaching $G=6.357$ ($\ler = 8.90\times 10^{-4}$ vs.\ $\ler_{\mathrm{ML}} = 1.40\times 10^{-4}$) at $d=11, p=0.05$~\cite{dennis2002topological,fowler2012surface}. Enabling $X/Z$ correlation reweighting in correlated MWPM captures a substantial fraction of this gap from $d\ge 5$ onward ($G=2.714$ at $d=11, p=0.05$), yet still diverges exponentially relative to exact ML ($G=1.848$ at $d=11, p=0.10$). Notably, at $d=3$ and $p \le 0.10$, correlated MWPM slightly \emph{underperforms} plain MWPM ($G=1.235$ vs.\ $1.170$ at $p=0.05$), foreshadowing the short-loop hyperedge sensitivity seen below. Extrapolating $d=3$ behavior directly to larger codes therefore dramatically understates the headroom above matching.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig2_m2_sample_efficiency.pdf}
+    \caption{\label{fig:m2_sample}Sample-efficiency comparison between an MLP decoder and the \code{LookupTableDecoder} control on $d=3$ (5 seeds, exact $2^8$ LER) and $d=5$ (3 seeds, exact $2^{24}$ table LER) rotated surface codes under depolarizing noise. Shaded bands show min--max range across training seeds. At $d=3$, lookup memorization matches the MLP nearly everywhere; genuine generalization emerges at $d=5$ for $p \ge 0.05$ with $10^6$ shots, while low-rate rare-event starvation causes MLP degradation at $p=0.01$.}
+\end{figure*}
+
+Figure~\ref{fig:m2_sample} directly tests \textbf{RQ3} using exact noise-averaged LERs across all $2^D$ syndromes at $d=3$ ($D=8$, $5$ training repeats, MLP \code{8-64-64-2}) and $d=5$ ($D=24$, $3$ training repeats, MLP \code{24-128-128-2}). Two sharp regimes emerge:
+\begin{itemize}
+    \item \emph{Apparent optimality via memorization ($d=3$).} With $10^5\text{--}10^6$ training shots, the MLP tracks exact ML within $0.0\%\text{--}2.9\%$ for $p\ge 0.02$ and reaches $G=1.013\pm 0.013$ at $p=0.01, 10^6$ shots. However, the paired lookup-table control achieves $G=1.004\pm 0.007$ at $p=0.01$ and $G=1.000$ at $p \ge 0.02$, and beats the MLP in the data-scarce regime ($10^3$ shots: $G=1.189$ vs.\ $3.636$ at $p=0.01$) because it backs off safely to MWPM on unseen syndromes. Near-ML accuracy at $d=3$ alone is therefore indistinguishable from memorizing a 256-entry table.
+    \item \emph{Data-starved tails vs.\ dense-regime generalization ($d=5$).} Most of the $2^{24}$ syndromes at $d=5$ are unseen even after $10^6$ shots, keeping the lookup table near MWPM ($G=1.821$ vs.\ $1.842$ at $p=0.01$; $1.408$ vs.\ $1.635$ at $p=0.05$). At high error rates ($p \ge 0.05$) with $10^6$ shots, the MLP genuinely generalizes beyond both lookup and correlated MWPM, achieving $G=1.266$ (vs.\ lookup $1.408$, correlated MWPM $1.360$, MWPM $1.635$) at $p=0.05$, and $G=1.087$ (closing $69.3\%$ of the MWPM-to-ML gap) at $p=0.15$. Conversely, at $p=0.01$, logical errors are too rare to train the MLP reliably even with $10^6$ shots ($G=3.270\pm 0.326$ vs.\ MWPM $1.842$).
+\end{itemize}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig3_m3_structure.pdf}
+    \caption{\label{fig:m3_structure}Response of matching optimality gaps $G = \ler / \ler_{\mathrm{ML}}$ to structured Pauli noise at $p=0.08$. Top row: $Z$-bias sweep $\eta \in [0.5, 100]$ ($d=3\ldots 11$); strong dephasing bias renders $X/Z$ syndromes nearly independent, collapsing $G \to 1$. Bottom row: nearest-neighbor correlation sweep $c \in [0, 1]$ ($d=3,5,7$); pairwise correlations amplify plain MWPM gaps and cause anomalous boundary-pair degradation for correlated MWPM at $d=3$.}
+\end{figure*}
+
+Figure~\ref{fig:m3_structure} addresses \textbf{RQ2} at $p=0.08$ under controlled channel bias and nearest-neighbor correlations. Raising Pauli $Z$-bias from $\eta=0.5$ (depolarizing) to $\eta=100$ reduces single-qubit error entropy from $H(E_a)=0.5290$ to $0.4094$ bits while decoupling $X$ and $Z$ error graphs, driving MWPM's gap at $d=11$ down from $G=3.978$ ($\eta=0.5$) to $1.072$ ($\eta=100$), and correlated MWPM from $2.132$ to $1.066$. By contrast, increasing pairwise correlation fraction $c$ from $0$ to $1$ raises bulk mutual information $I(E_a; E_b)$ from $0$ to $0.0155$ bits ($d=7$) and widens MWPM's gap from $2.051$ to $2.939$ at $d=7$ ($1.128 \to 1.540$ at $d=3$). Notably, at $d=3, c=1.0$, correlated MWPM degrades further than plain MWPM ($G=2.658$ vs.\ $1.540$), confirming that naive hyperedge reweighting without structural generalization can hurt small-distance correlated decoding.
+
+\section{Tier-2 Analytic Lower Bounds and Optimality Certificates}
+\label{sec:bounds}
+
+Exact Tier~1 ML references fail to scale to circuit-level distances $d \ge 5$ or multi-logical qLDPC DEMs. To supply provable lower bounds $\ler_{\mathrm{ML}}(\mathrm{DEM}) \ge \ler_{\mathrm{LB}}$ on arbitrary DEMs of independent mechanisms without syndrome enumeration or tensor contraction, \code{qec\_certify.bounds} implements two analytic lower bounds and selects $\max(\mathrm{LB}_{\mathrm{pack}}, \mathrm{LB}_{\mathrm{Fano}})$.
+
+\begin{proposition}[Disjoint Coset-Packing Involution Bound]
+\label{prop:packing}
+Let $(e_1,\dots,e_{M'})$ be the merged independent mechanisms of a DEM with probabilities $p_i \in (0, 1/2]$, detector map $H_D$, and observable map $H_L$. Suppose $\Lambda_1, \dots, \Lambda_K \subseteq \{1,\dots,M'\}$ are pairwise disjoint subsets such that each block satisfies zero net detector syndrome, $H_D \mathbf{1}_{\Lambda_k} = \mathbf{0}$, and nonzero logical action $\mathbf{o}_k = H_L \mathbf{1}_{\Lambda_k} \neq \mathbf{0}$. For any nonzero linear functional $\boldsymbol{\alpha} \in \GF^{L_{\mathrm{obs}}} \setminus \{\mathbf{0}\}$, let $A(\boldsymbol{\alpha}) = \{k : \boldsymbol{\alpha}^\top \mathbf{o}_k \equiv 1 \pmod 2\}$. Then every decoder observing only $\mathbf{S}$ satisfies
+\begin{equation}
+\label{eq:packing_bound}
+\ler_{\mathrm{ML}}(\mathrm{DEM}) \;\ge\; \frac{1}{2}\!\left(1 - \prod_{k \in A(\boldsymbol{\alpha})} \bigl(1 - 2\varepsilon(\Lambda_k)\bigr)\right),
+\end{equation}
+where $\varepsilon(\Lambda_k) = \frac{1}{2}\sum_{\mathbf{u}\in\{0,1\}^{|\Lambda_k|}} \min\!\bigl(P(\mathbf{u}), P(\bar{\mathbf{u}})\bigr)$ is the Bayes error of the block complement involution $\mathbf{u} \leftrightarrow \bar{\mathbf{u}} = \mathbf{u} \oplus \mathbf{1}$.
+\end{proposition}
+
+\begin{proof}
+Because correctly predicting the full observable vector $\mathbf{L}$ implies correctly predicting the scalar bit $\boldsymbol{\alpha}^\top \mathbf{L}$, $\ler_{\mathrm{ML}}(\mathrm{DEM}) \ge \ler_{\mathrm{ML}}(\boldsymbol{\alpha};\mathrm{DEM})$. Reveal to an optimal genie-aided decoder both (i) all mechanism outcomes outside $\bigcup_{k \in A(\boldsymbol{\alpha})} \Lambda_k$ and (ii) within each block $k \in A(\boldsymbol{\alpha})$, the unordered involution coset $\{\mathbf{u}_k, \bar{\mathbf{u}}_k\}$. Conditioning can only reduce Bayes error. Given $\{\mathbf{u}_k, \bar{\mathbf{u}}_k\}$, each block contributes an unobserved syndrome-preserving flip $Z_k \in \{0,1\}$ that flips $\boldsymbol{\alpha}^\top \mathbf{L}$ with probability $\min(P(\mathbf{u}_k), P(\bar{\mathbf{u}}_k)) / (P(\mathbf{u}_k) + P(\bar{\mathbf{u}}_k))$, whose unconditional expectation over cosets is $\varepsilon(\Lambda_k)$. Because blocks are disjoint, the parity $\bigoplus_{k \in A(\boldsymbol{\alpha})} Z_k$ is the parity of independent Bernoulli variables $Z_k \sim \mathrm{Bern}(\varepsilon(\Lambda_k))$ with Bayes error $\frac{1}{2}\bigl(1 - \prod_{k \in A(\boldsymbol{\alpha})}(1 - 2\varepsilon(\Lambda_k))\bigr)$, yielding~\eqref{eq:packing_bound}.
+\end{proof}
+
+When $|\Lambda_k| \le 20$, $\varepsilon(\Lambda_k)$ is evaluated exactly over $2^{|\Lambda_k|-1}$ pairs (or via exact binomial tails when block probabilities are equal). For heterogeneous blocks with $|\Lambda_k| > 20$, we apply conservative quantized LLR dynamic programming (\code{dp\_bins = 4096}): integer weights $w_i = \lfloor B \ln((1-p_i)/p_i) / W_{\max} \rfloor$ are floored while the half-sum involution threshold is ceiled, guaranteeing $\tilde{\varepsilon}(\Lambda_k) \le \varepsilon(\Lambda_k)$ and setting \code{exact\_block\_evaluation = False} in the certificate manifest. Blocks are packed by comparing two deterministic greedy strategies over $\GF$ kernel vectors---a \code{hybrid\_graphlike\_gf2} packer that extracts shortest graphlike logical errors first via Stim before filling residual mechanisms via weighted $\GF$ Gaussian elimination, and a \code{pure\_gf2} packer applicable directly to hypergraph qLDPC DEMs---and maximizing~\eqref{eq:packing_bound} over candidate functionals $\boldsymbol{\alpha}$.
+
+\begin{proposition}[DEM Syndrome-Nullity Fano Bound]
+\label{prop:fano}
+Let $r = \mathrm{rank}_{\GF}([H_D^\top, H_L^\top]^\top) \le D + L_{\mathrm{obs}}$ be the rank of the combined DEM check map and $\nu = M' - r$ be its kernel dimension (nullity). Then
+\begin{equation}
+\label{eq:fano_ineq}
+h_2(\ler_{\mathrm{ML}}) + \ler_{\mathrm{ML}} \log_2(2^{L_{\mathrm{obs}}}{-}1) \ge [H(\mathbf{E}) - D - \nu]_+,
+\end{equation}
+where $H(\mathbf{E}) = \sum_{i=1}^{M'} h_2(p_i)$, $[x]_+ = \max(0, x)$, and $h_2$ is binary entropy. Monotonically inverting~\eqref{eq:fano_ineq} over $[0, 1 - 2^{-L_{\mathrm{obs}}}]$ yields a valid analytic lower bound on $\ler_{\mathrm{ML}}(\mathrm{DEM})$.
+\end{proposition}
+
+\begin{proof}
+By determinism of $(\mathbf{S}, \mathbf{L})$ from $\mathbf{E}$, $H(\mathbf{E}) = H(\mathbf{S}) + H(\mathbf{L}\mid \mathbf{S}) + H(\mathbf{E}\mid \mathbf{S}, \mathbf{L})$. Because $\mathbf{S} \in \{0,1\}^D$, $H(\mathbf{S}) \le D$, and because $\mathbf{E} \mid (\mathbf{S},\mathbf{L})$ lies inside a single coset of size $2^\nu$, $H(\mathbf{E}\mid \mathbf{S},\mathbf{L}) \le \nu$. Rearranging gives $H(\mathbf{L}\mid \mathbf{S}) \ge H(\mathbf{E}) - D - \nu$, and Fano's inequality~\cite{cover2006elements} establishes~\eqref{eq:fano_ineq}.
+\end{proof}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig6_m5_bounds_tightness.pdf}
+    \caption{\label{fig:m5_bounds}Benchmark of Tier~2 analytic DEM lower bounds (\code{configs/bounds\_benchmark.yaml}). (a)~Repetition codes ($d=3,5,7$): \code{coset\_packing} saturates exact ML ($\mathrm{LB}/\mathrm{ML}=1.000$) across all $p\in[0.02,0.48]$, while \code{dem\_fano} activates in high-noise regimes ($p \ge 0.40$). (b)~Rotated surface-code capacity ($d=3,5,7$, depolarizing noise): analytic packing bounds vs.\ exact ML and MWPM. (c)~Certified optimality intervals $[\mathrm{LB}, \mathrm{achieved}]$ on intractable circuit-level surface codes ($p=0.005, R=d$) and public BB qLDPC circuits (\code{bb18} at $p=0.003$; \code{bb144} at $p=0.005$ floor only).}
+\end{figure*}
+
+\begin{table}[t]
+\caption{\label{tab:bounds}Tier-2 analytic lower bounds (\code{coset\_packing}) compared against exact ML (\code{ExactMLDecoder}), sampled exact ML (\code{SweepMLDecoder}, marked~$^*$), and Tier-0 achieved LERs across code families.}
+\footnotesize
+\setlength{\tabcolsep}{1.8pt}
+\begin{ruledtabular}
+\begin{tabular}{lccc}
+Code / Regime & $p$ & LB & Reference / Achieved \\
+\hline
+Repetition $d=3$ & $0.10$ & $1.27\times 10^{-2}$ & $1.27\times 10^{-2}$ (ML, 1.000) \\
+Repetition $d=5$ & $0.48$ & $1.91\times 10^{-1}$ & $1.91\times 10^{-1}$ (ML, 1.000) \\
+Surf.\ $d=3$ dep. & $0.05$ & $4.79\times 10^{-3}$ & $1.52\times 10^{-2}$ (ML, 0.315) \\
+Surf.\ $d=3$ $\eta=10$ & $0.05$ & $9.83\times 10^{-5}$ & $3.65\times 10^{-4}$ (ML, 0.269) \\
+Surf.\ $d=3$ $c=0.5$ & $0.05$ & $6.28\times 10^{-3}$ & $1.50\times 10^{-2}$ (ML, 0.417) \\
+Surf.\ $d=5$ dep. & $0.05$ & $3.83\times 10^{-4}$ & $5.11\times 10^{-3}$ (ML, 0.075) \\
+Surf.\ $d=7$ dep. & $0.05$ & $2.88\times 10^{-5}$ & $5.00\times 10^{-4}$ (ML$^*$, 0.058) \\
+Surf.\ circ.\ $d=3$ & $0.005$ & $1.49\times 10^{-3}$ & $1.40\times 10^{-2}$ (Corr.) \\
+Surf.\ circ.\ $d=5$ & $0.005$ & $7.23\times 10^{-5}$ & $1.04\times 10^{-2}$ (Corr.) \\
+Surf.\ circ.\ $d=7$ & $0.005$ & $3.08\times 10^{-6}$ & $7.20\times 10^{-3}$ (Corr.) \\
+BB \code{bb18\_d3} & $0.003$ & $1.50\times 10^{-4}$ & $3.00\times 10^{-2}$ (Relay) \\
+BB \code{bb144\_d12} & $0.005$ & $4.09\times 10^{-10}$ & $w_{\min}=12$, 34 blocks \\
+\end{tabular}
+\end{ruledtabular}
+\end{table}
+
+Figure~\ref{fig:m5_bounds} and Table~\ref{tab:bounds} summarize the Tier~2 benchmark. On repetition codes ($d=3,5,7$), the full code forms one logical involution block, so \code{coset\_packing} reproduces exact ML to float64 rounding ($\mathrm{LB}/\mathrm{ML}=1.000$) across all $p\in[0.02, 0.48]$, while \code{dem\_fano} becomes strictly positive for high noise ($0.1133$ at $d=3, p=0.40$; $0.1957$ at $d=3, p=0.48$; $0.1174$ at $d=5, p=0.48$) and vanishes at sub-threshold surface/qLDPC rates where kernel nullity absorbs low-rate mechanism entropy. On $d=3$ rotated surface-code capacity, coset packing achieves $28.6\%\text{--}35.2\%$ of exact ML (depolarizing), $26.9\%$ ($\eta=10$ biased), and $41.7\%$ ($c=0.5$ correlated). Crucially, we highlight its combinatorial limitation honestly: because pairwise-disjoint packing discards overlapping multi-path entropy, $\mathrm{LB}/\mathrm{ML}$ drops to $6.7\%\text{--}8.9\%$ at $d=5$ and $5.8\%$ at $d=7$, $p=0.05$. Even so, on intractable circuit DEMs the bound extracts exact minimum fault weights ($w_{\min}=3,5,7$ on circuit surface codes; $w_{\min}=4$ on \code{bb18}; $w_{\min}=12$ across 34 blocks in $2.50\,\mathrm{s}$ over $67{,}752$ merged mechanisms on \code{bb144}).
+
+\section{Circuit-Level Surface Codes: Streaming Windows and Syndrome Calibration}
+\label{sec:circuit}
+
+\subsection{Two-Region Overlapping-Window Streaming}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig4_m4_window_streaming.pdf}
+    \caption{\label{fig:m4_window}Streaming window MWPM accuracy and latency (\code{R=d} paired sweep at $p=0.01$ and \code{R=3d} steady state at $p=0.005$). (a)~Fixing the past and future window boundaries in \code{OverlappingWindowMWPMDecoder} eliminates the severe partial-window degradation of \code{delayed\_commit} on identical shots ($d=7, W=5$: $\ler=0.1040$ vs.\ $0.3080$). (b)~In $R=3d$ steady-state memory, $W=d$ reaches full-history accuracy without significant McNemar loss ($p \ge 0.05$, black rings). (c)~Per-round $p_{99}$ latency avoids the growth of full-history replay ($61.6\,\mu\mathrm{s}$ vs.\ $173.2\,\mu\mathrm{s}$ at $d=7, R=21$).}
+\end{figure*}
+
+Real-time superconducting QEC requires decoding rounds causally as syndromes stream in, avoiding the $O(R^2)$ cumulative cost of full-history causal replay~\cite{skoric2023parallel}. Our initial fixed-window baselines documented two instructive negative results: (i) projecting cross-boundary mechanisms onto in-window detectors (\code{SlidingWindowMWPMDecoder}) suffered catastrophic $W=3$ degradation at $p=0.01$ ($169/500$ errors vs.\ $43/500$ offline at $d=5$); and (ii) a matched-edge \code{delayed\_commit} heuristic---committing only strictly internal oldest-round edges---reduced errors relative to naive projection ($119/500$ at $d=5, W=3$) but still failed paired McNemar tests against full history at every partial width ($d=7, W=5$: $\ler=0.3080$ vs.\ $0.1035$, $488$ regressions vs.\ $79$ improvements, $p=6.28\times 10^{-73}$).
+
+\begin{table}[t]
+\caption{\label{tab:window}Paired comparison of \code{delayed\_commit} vs.\ \code{OverlappingWindowMWPMDecoder} ($p=0.01, R=d$, identical shots) and $R=3d$ steady-state convergence ($p=0.005$, plain MWPM).}
+\begin{ruledtabular}
+\begin{tabular}{cccccc}
+$d$ & $R$ & $W$ & Full LER & Delayed / Overlap LER & Overlap $p$ \\
+\hline
+5 & 5 & 2 & 0.0828 & 0.2798 / 0.1278 & $3.77\times 10^{-28}$ \\
+5 & 5 & 4 & 0.0828 & 0.1800 / 0.0864 & $3.93\times 10^{-3}$ \\
+7 & 7 & 4 & 0.1035 & 0.3660 / 0.1150 & $9.54\times 10^{-3}$ \\
+7 & 7 & 5 & 0.1035 & 0.3080 / 0.1040 & $1.00$ \\
+3 & 9 & 4 & 0.0378 & -- / 0.0374 & $0.727$ \\
+5 & 15 & 4 & 0.0403 & -- / 0.0440 & $0.080$ \\
+7 & 21 & 7 & 0.0340 & -- / 0.0340 & $1.00$ \\
+\end{tabular}
+\end{ruledtabular}
+\end{table}
+
+Diagnosing these failures revealed two defects: mechanisms straddling the committed past boundary could be matched twice across consecutive steps without updating the residual syndrome, and mechanisms straddling the unknown future boundary prematch observables prematurely before downstream syndromes arrive. \code{OverlappingWindowMWPMDecoder} fixes both using a two-region overlapping projection~\cite{skoric2023parallel}: at round $t$, the window spans active rounds $[t_0, t]$ partitioned into a commit zone $[t_0, t_{\mathrm{com}})$ and an open buffer tail $[t_{\mathrm{com}}, t]$. Mechanisms touching any already-committed detector ($< t_0$) are omitted; mechanisms straddling the future horizon ($> t$) lose their observable targets during matching. Whenever a decoded matching edge $(u,v)$ touches the commit region ($u < t_{\mathrm{com}}$ or $v < t_{\mathrm{com}}$), its logical observable flip is XORed into a persistent accumulator \emph{and both endpoints are toggled in the residual syndrome buffer} before the window advances.
+
+As shown in Fig.~\ref{fig:m4_window} and Table~\ref{tab:window}, this simple two-region state transfer eliminates boundary degradation: on the exact shots where \code{delayed\_commit} produced $\ler=0.3080$ ($d=7, W=5$), overlapping windows give $\ler=0.1040$ ($18$ vs.\ $17$ discordant shots against full history $0.1035$, $p=1.00$). On $R=3d$ memory circuits ($p=0.005$), width $W=d$ matches full-history MWPM with zero statistical degradation at $d=7, R=21$ ($\ler=0.0340$ vs.\ $0.0340$, $p=1.00$) while increasing Python streaming throughput from $19{,}154$ to $31{,}845\,\mathrm{rounds/s}$ and cutting per-round $p_{99}$ latency from $173.2\,\mu\mathrm{s}$ to $61.6\,\mu\mathrm{s}$. Full-shot windows ($W=R$) match offline decoding with zero disagreements; narrow correlated windows ($W < d$ on $R=3d$) remain slightly sensitive to truncated hyperedges ($0.0240$ at $W=5$ vs.\ $0.0155$ full history, closing to $0.0180$, $p=0.180$ at $W=7$).
+
+\subsection{Noise Mismatch and Unlabeled Syndrome Calibration}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig5_m4_mismatch_calibration.pdf}
+    \caption{\label{fig:m4_mismatch}Unlabeled syndrome-only DEM calibration under asymmetric circuit noise ($p_{\mathrm{cliff}}=0.003$, $p_{\mathrm{data}}=0.002$, $p_{\mathrm{meas}}=0.015$, $p_{\mathrm{reset}}=0.010$), lognormal qubit heterogeneity ($1.1$), and round drift ($0.8$) for $d=3,5,7$ ($10{,}000$ test shots/distance). Top row: held-out LER (95\% Wilson CIs) from uncalibrated uniform $p=0.005$ prior through $20{,}000$ unlabeled calibration shots, matching oracle correlated MWPM across all distances ($p \ge 0.104$). Bottom row: monotonic reduction of DEM edge log-odds weight MAE.}
+\end{figure*}
+
+Realistic processors exhibit asymmetric Clifford, data, measurement, and reset noise, spatial heterogeneity, and slow calibration drift. Under \code{configs/circuit\_mismatch.yaml}, we evaluate decoders supplied with only a uniform $p_0=0.005$ template DEM on true mismatched circuits ($d\in\{3,5,7\}$, $10{,}000$ held-out test shots per distance).
+
+Adapting second-order spin-correlation estimation~\cite{spitz2018adaptive} to arbitrary Stim DEMs, \code{calibrate\_dem\_from\_syndromes} converts binary syndromes into $\sigma_u = 1 - 2 s_u \in \{-1, +1\}$ and estimates two-detector edge probabilities via
+\begin{equation}
+\hat{p}_{uv} = \frac{1}{2}\!\left(1 - \sqrt{\mathrm{clip}\!\left(\frac{\hat{\mu}_u \hat{\mu}_v}{\hat{C}_{uv}}, 10^{-6}, 1\right)}\right),
+\end{equation}
+where $\hat{\mu}_u = \frac{1}{N}\sum \sigma_u$ and $\hat{C}_{uv} = \frac{1}{N}\sum \sigma_u \sigma_v$, shrunk toward the nominal prior $p_0$ with pseudocount $N_0=200$: $p_{\mathrm{est}} = \frac{N}{N+N_0}\hat{p}_{uv} + \frac{N_0}{N+N_0}p_0$. Single-detector boundary probabilities are subsequently recovered by factoring out the incident two-detector spin product $\prod_{v} (1 - 2 p_{\mathrm{est}, uv})$ from $\hat{\mu}_u$. Decomposed hyperedge mechanisms scale by the geometric mean of their component probability ratios, preserving \code{\^{}} separators and logical observable targets.
+
+\begin{table}[t]
+\caption{\label{tab:mismatch}Unlabeled syndrome calibration under circuit mismatch ($10{,}000$ test shots/distance). Calibrating $20{,}000$ unlabeled shots matches oracle correlated MWPM ($p_{\mathrm{orac}}$) across all distances.}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{ruledtabular}
+\begin{tabular}{clcccc}
+$d$ & Prior & MWPM & Corr. & MAE & $p_{\mathrm{orac}}$ (Corr.) \\
+\hline
+3 & \code{uncal.} & 0.0241 & 0.0235 & 0.5044 & 0.222 \\
+3 & \code{emp.\_20k} & 0.0236 & 0.0227 & 0.1631 & 1.000 \\
+3 & \code{oracle} & 0.0230 & 0.0226 & 0.0000 & -- \\
+\hline
+5 & \code{uncal.} & 0.0261 & 0.0250 & 0.4850 & $2.42\times 10^{-3}$ \\
+5 & \code{emp.\_5k} & 0.0232 & 0.0206 & 0.3245 & -- \\
+5 & \code{emp.\_20k} & 0.0217 & 0.0203 & 0.2090 & 0.104 \\
+5 & \code{oracle} & 0.0225 & 0.0215 & 0.0000 & -- \\
+\hline
+7 & \code{uncal.} & 0.0174 & 0.0149 & 0.4931 & $2.93\times 10^{-5}$ \\
+7 & \code{emp.\_1k} & 0.0179 & 0.0127 & 0.4428 & 0.086 \\
+7 & \code{emp.\_5k} & 0.0147 & 0.0119 & 0.3270 & 0.392 \\
+7 & \code{emp.\_20k} & 0.0146 & 0.0113 & 0.1937 & 1.000 \\
+7 & \code{oracle} & 0.0146 & 0.0112 & 0.0000 & -- \\
+\end{tabular}
+\end{ruledtabular}
+\end{table}
+
+Figure~\ref{fig:m4_mismatch} and Table~\ref{tab:mismatch} confirm two operational takeaways. First, mismatch significantly harms MWPM at $d=5$ and $d=7$ ($d=7$: $0.0149$ uncalibrated vs.\ $0.0112$ oracle correlated MWPM, McNemar $p=2.93\times 10^{-5}$; $0.0174$ vs.\ $0.0146$ for plain MWPM, $p=2.64\times 10^{-3}$). Second, purely from unlabeled detection events (in $8\text{--}197\,\mathrm{ms}$ CPU time), empirical calibration drops edge log-odds MAE from $0.485\text{--}0.504$ down to $0.163\text{--}0.209$ (Spearman $\rho = 0.968\text{--}0.988$): after $5{,}000$ shots it already beats the uncalibrated baseline on both $d=5$ ($p=8.41\times 10^{-5}$) and $d=7$ ($p=2.06\times 10^{-3}$), and by $20{,}000$ shots it statistically matches the oracle DEM everywhere ($p \ge 0.104$). Note also that $1{,}000$-shot estimates can slightly degrade uncorrelated MWPM before statistical noise averages out around $5{,}000$ shots.
+
+\section{Bivariate Bicycle qLDPC Codes: Fresh-State Robustness and Hardness-Routing Stop Decision}
+\label{sec:qldpc}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig7_qldpc_tradeoffs.pdf}
+    \caption{\label{fig:qldpc_tradeoffs}Gross $[[144,12,12]]$ BB reference circuit evaluation. (a)~Fresh-state pooled LER (crosses mark individual seeds \code{20261124} and \code{20261125}, $200$ shots/cell, symlog axis) comparing validation-selected \code{paper\_like} Relay-BP vs.\ BP+LSD-0. (b,~c)~Held-out LER vs.\ mean and $p_{99}$ single-shot latency (\code{seed=20261126}, $200$ shared shots, $\alpha=0.90$); every static pre-decode hardness router (\code{Pred}) is Pareto-dominated by \code{Relay-BP} and reactive \code{Relay+LSD fallback}.}
+\end{figure*}
+
+To study hypergraph qLDPC decoding without matching-graph structure, we evaluate the checksummed public Stim circuits for the $[[18,4,3]]$ BB code and the $[[144,12,12]]$ gross code~\cite{bravyi2024high} pinned from the public Relay-BP test suite (upstream commit \code{72341ef8}; external scientific assets, not a supported IBM product)~\cite{muller2025relay}. During integration we fixed serial native batch state carryover by enforcing a fresh native decoder per shot in serial runs and independent runner clones in parallel runs. All core qLDPC conclusions rely exclusively on these fresh-state outputs.
+
+Across two independent seeds (\code{20261124}, \code{20261125}) and $200$ shared shots per cell (Fig.~\ref{fig:qldpc_tradeoffs}(a)), fixed validation-selected Relay-BP (\code{paper\_like}: $\gamma_0=0.125$, $80 + 60\times 60$ maximum iterations) consistently outperforms practical BP+LSD-0~\cite{hillmann2025localized}: at $p=0.001$ both record $0/400$ errors; at $p=0.003$ Relay-BP records $0/200$ in both seeds vs.\ $8/200$ ($p=7.81\times 10^{-3}$) and $11/200$ ($p=9.77\times 10^{-4}$) for BP+LSD-0; at $p=0.005$ Relay-BP records $37/200$ and $50/200$ vs.\ $99/200$ and $112/200$ ($p=6.42\times 10^{-14}$ on both cells). Note that we compare against BP+LSD-0 rather than high-effort BP+OSD-CS-10 (probing OSD-1 on the gross circuit required $\approx 10.7\,\mathrm{s}$ and $\approx 4.4\,\mathrm{GB}$ peak RAM for one shot).
+
+Detailed profiling and parameter sweeps expose why single-shot real-time CPU deployment remains bottlenecked by non-convergent tail events:
+\begin{enumerate}
+    \item \emph{Native work dominates.} Serial Python wrapper overhead is $<0.5\,\mathrm{ms}$ and initialization is $\approx 37\,\mathrm{ms}$; at $p=0.005$, failed profiled shots exhaust the full $3{,}680$-iteration budget ($\approx 6.6\,\mathrm{s}$).
+    \item \emph{Precision and $\alpha$ damping.} At $p=0.003$, \code{I32}-scaled Relay matches \code{F32} with $0/200$ disagreements ($155.6\,\mathrm{ms}$ vs.\ $234.4\,\mathrm{ms}$ mean), whereas at $p=0.005$ \code{I32} diverges ($19\text{--}25$ disagreements) and is slower. Introducing memory damping $\alpha=0.90$ cuts $p=0.005$ errors from $37\to 18$ and $50\to 20$ ($p \le 2.10\times 10^{-5}$) and reduces mean iterations from $1239\text{--}1424$ down to $806\text{--}921$, yet fails to curb the $5.8\text{--}6.3\,\mathrm{s}$ $p_{99}$ failure tail.
+    \item \emph{Truncation cliff.} Cutting Relay ensembles ($1, 5, 10$ sets) to meet a $100\,\mathrm{ms}$ $p_{99}$ budget degrades $p=0.003$ test LER to $0.670$, and capping $\alpha=0.90$ iterations at $680\text{--}2480$ significantly worsens accuracy at every tested budget.
+\end{enumerate}
+
+\begin{table}[t]
+\caption{\label{tab:qldpc_hardness}Held-out gross $[[144,12,12]]$ test (\code{p=0.005}, \code{seed=20261126}, $200$ shared shots, full 200-shot \code{batch=1} timing) evaluating three-feature pre-decode hardness routing.}
+\footnotesize
+\setlength{\tabcolsep}{2.2pt}
+\begin{ruledtabular}
+\begin{tabular}{lccccc}
+Decoder & Err. & LER & Rtd & Mean & $p_{99}$ \\
+\hline
+\code{relay\_bp} ($\alpha=0.9$) & 21/200 & 0.105 & 0 & 1408.7 & 6829.5 \\
+Relay+LSD (react.) & 17/200 & 0.085 & 18 & 2027.8 & 15332.4 \\
+Pred.\ (bal.) & 68/200 & 0.340 & 63 & 3148.9 & 13163.1 \\
+Pred.\ ($\mathrm{FPR}\le 2\%$) & 24/200 & 0.120 & 3 & 1840.7 & 7256.4 \\
+Pred+Fallback & 20/200 & 0.100 & 21 & 2764.1 & 18684.3 \\
+\code{bp\_lsd} (LSD-0) & 103/200 & 0.515 & -- & 4936.9 & 20548.1 \\
+\end{tabular}
+\end{ruledtabular}
+\end{table}
+
+Because syndrome weight, active-edge count, and mean active degree correlate moderately with Relay iteration count across seeds (Spearman $\rho \approx 0.38\text{--}0.45$), we tested a three-seed held-out hardness predictor (\code{configs/qldpc\_hardness\_predict.yaml}): a standardized logistic classifier trained on \code{seed=20261124}, threshold-calibrated on \code{seed=20261125}, and evaluated once on fresh \code{seed=20261126} via a short-circuiting \code{PredictiveFallbackDecoder} that skips Relay-BP on predicted-hard shots and routes them directly to BP+LSD-0.
+
+Figure~\ref{fig:qldpc_tradeoffs}(b,c) and Table~\ref{tab:qldpc_hardness} show a decisive negative result. Discrimination degrades out of sample from validation $\mathrm{ROC\text{-}AUC} = 0.846$ to test $0.665$ ($18/200$ true Relay failures). Calibrating for balanced validation accuracy selects threshold $0.10$, routing $63/200$ shots ($54$ false positives where Relay would have converged) into the much weaker and slower BP+LSD-0 decoder: held-out LER deteriorates from $21/200$ ($0.105$) to $68/200$ ($0.340$; $47$ regressions vs.\ $0$ improvements, $p=1.42\times 10^{-14}$), while mean and $p_{99}$ latency worsen to $3148.9\,\mathrm{ms}$ and $13{,}163.1\,\mathrm{ms}$. Enforcing a strict validation $\mathrm{FPR} \le 0.02$ cap (threshold $0.30$) controls false positives ($3/182$) and preserves accuracy ($0.120$, $p=0.25$), but catches $0/18$ actual failures and fails to lower tail latency. Thus, reactive post-failure fallback (\code{relay\_bp\_fallback}, $0.085$ LER) strictly dominates pre-decode graph-density routing across both mean and $p_{99}$ frontiers, justifying our stop decision on static graph-count routing.
+
+\section{Hybrid Residual Neural Decoder Governance}
+\label{sec:governance}
+
+\begin{figure*}[tbp]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig8_m6_hybrid_governance.pdf}
+    \caption{\label{fig:m6_hybrid}Phase~4 neural-vs-classical governance benchmark (\code{configs/hybrid\_decoder.yaml}; $3$ training repeats of $20{,}000$ shots, $10{,}000$ shared test shots). Markers show 3-seed means, thick bars span [\code{min}, \code{max}], thin capped lines give repeat-0 95\% Wilson CIs, and vertical dashed lines mark reference optima (\code{ExactML}/\code{SweepML} above; \code{oracle corr-MWPM} below). On $d=5$ mismatched circuits, raw MLP collapses off-scale to $\ler = 0.2337$; \code{ResidualMLP} preserves calibration safety ($\ler = 0.0214$, override rate $0.01\%$) without outperforming unlabeled syndrome calibration ($\ler = 0.0213$, $p = 1.00$).}
+\end{figure*}
+
+Under our project governance rules (\code{docs/industrial\_roadmap.md}), any neural architecture beyond M2 is evaluated against (i) the strongest noise-aware classical baseline fit on identical training data and (ii) matched-shot \code{ResidualMLPDecoder} hybrids that predict residual corrections $\mathbf{r} = \boldsymbol{\ell} \oplus \mathrm{base}(\mathbf{s})$ rather than decoding raw syndromes from scratch. Given a base \code{MWPMDecoder}, \code{ResidualMLPDecoder} feeds $[\mathbf{s};\,\mathbf{e}_{\mathrm{match}}(\mathbf{s});\,\mathrm{base}(\mathbf{s})]$ into a \code{128-64} ReLU network whose output bias starts strongly negative ($\ln \exp(-6) = -6$) on nonzero residual classes so epoch-0 reproduces \code{base} identically, accepting updates only when validation cross-entropy improves over that epoch-0 prior.
+
+\begin{table*}[tbp]
+\caption{\label{tab:hybrid}Hybrid residual decoder governance summary across 3 training repeats ($20{,}000$ training shots, $5{,}000$ validation shots, $10{,}000$ shared held-out test shots). Means $\pm$ s.d.\ over 3 repeats; latency reflects \code{offline\_batch1} ($100$ shots).}
+\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\begin{ruledtabular}
+\begin{tabular}{llcccc}
+Panel / Distance & Decoder & Mean LER ($\pm$ std) & Override / Hit & Mean Lat.\ (ms) & $p_{99}$ Lat.\ (ms) \\
+\hline
+Correlated $d=3$ & \code{MWPM} / \code{Corr-MWPM} & 0.0338 / 0.0382 & -- & 0.0026 / 0.0028 & 0.0035 / 0.0046 \\
+($p=0.08, c=0.5$) & \code{Lookup} / \code{MLP} & $0.0297\pm 0.0006$ / $0.0295\pm 0.0005$ & 99.5\% hit / -- & 0.0113 / 0.0325 & 0.0199 / 0.0419 \\
+($\mathrm{ML}=0.0278$) & \code{ResidualMLP} (on MWPM) & $0.0298\pm 0.0003$ & 1.57\% ovr & 0.0619 & 0.0848 \\
+\hline
+Correlated $d=5$ & \code{MWPM} / \code{Corr-MWPM} & 0.0268 / 0.0223 & -- & 0.0034 / 0.0049 & 0.0073 / 0.0118 \\
+($p=0.08, c=0.5$) & \code{Lookup} / \code{MLP} & $0.0266\pm 0.0006$ / $0.0355\pm 0.0012$ & 75.6\% hit / -- & 0.0139 / 0.0326 & 0.0235 / 0.0411 \\
+($\mathrm{ML}^*=0.0179$) & \code{ResidualMLP} (on MWPM) & $0.0261\pm 0.0001$ & 1.35\% ovr & 0.0687 & 0.0907 \\
+\hline
+Mismatch $d=3$ & \code{Uncal.} / \code{Oracle Corr} & 0.0247 / 0.0229 & -- & 0.0028 / 0.0040 & 0.0038 / 0.0068 \\
+($R=3$, $D=24$) & \code{Emp.\ Cal.\ Corr-MWPM} & $0.0235\pm 0.0003$ & -- & 0.0034 & 0.0065 \\
+ & \code{Lookup} / \code{MLP} & $0.0256\pm 0.0006$ / $0.0339\pm 0.0021$ & 91.3\% hit / -- & 0.0121 / 0.0326 & 0.0213 / 0.0390 \\
+ & \code{Residual (uncal / cal)} & $0.0245\pm 0.0003$ / $0.0233\pm 0.0007$ & 0.33\% / 0.12\% & 0.0615 / 0.0650 & 0.0774 / 0.0846 \\
+\hline
+Mismatch $d=5$ & \code{Uncal.} / \code{Oracle Corr} & 0.0274 / 0.0204 & -- & 0.0059 / 0.0107 & 0.0168 / 0.0260 \\
+($R=5$, $D=120$) & \code{Emp.\ Cal.\ Corr-MWPM} & $0.0213\pm 0.0003$ & -- & 0.0111 & 0.0265 \\
+ & \code{Lookup} / \code{MLP} & $0.0274\pm 0.0000$ / $0.2337\pm 0.0075$ & 0.74\% hit / -- & 0.0210 / 0.0325 & 0.0321 / 0.0452 \\
+ & \code{Residual (uncal / cal)} & $0.0275\pm 0.0001$ / $0.0214\pm 0.0002$ & 0.04\% / 0.01\% & 0.0873 / 0.0986 & 0.1199 / 0.1476 \\
+\end{tabular}
+\end{ruledtabular}
+\end{table*}
+
+Figure~\ref{fig:m6_hybrid} and Table~\ref{tab:hybrid} test both structured code-capacity and mismatched circuit-level regimes under a $20{,}000$-shot training budget (\code{configs/hybrid\_decoder.yaml}):
+\begin{enumerate}
+    \item \emph{Non-graphlike correlated structure.} On $d=3$ \code{CorrelatedPairs(0.08, 0.5)}, \code{ResidualMLP} ($0.0298 \pm 0.0003$) improves significantly over both plain MWPM ($0.0338$, $p=1.60\times 10^{-4}$) and correlated MWPM ($0.0382$, $p=7.49\times 10^{-10}$), matching lookup ($0.0297$, $99.5\%$ hit rate). At $d=5$, raw MLP degrades ($0.0355 \pm 0.0012$ vs.\ MWPM $0.0268$); \code{ResidualMLP} prevents that degradation ($0.0261 \pm 0.0001$, $p=1.11\times 10^{-7}$ vs.\ MLP) via a $1.35\%$ override rate, yet still trails \code{Corr-MWPM} ($0.0223$, $p=8.30\times 10^{-3}$) and \code{SweepML} ($0.0179$).
+    \item \emph{Circuit-level mismatch governance.} At $d=5$ ($120$ spacetime detectors), lookup memorization saturates at $0.74\%$ syndrome hit rate ($0.0274$) and raw MLP collapses to $\ler=0.2337 \pm 0.0075$. Unlabeled syndrome calibration (\code{fit} time $0.055\,\mathrm{s}$) reduces correlated MWPM LER from $0.0274$ (uncalibrated MWPM) to $0.0213 \pm 0.0003$---statistically matching oracle correlated MWPM ($0.0204$, repeat-0 McNemar $p=0.451$) at $11.1\,\mu\mathrm{s}$ mean latency. Wrapped around that calibrated matcher, \code{ResidualMLP} ($88{,}258$ parameters) inherits full stability ($\ler=0.0214 \pm 0.0002$, override rate $0.01\%$) but makes only $1$ discordant prediction across $10{,}000$ repeat-0 test shots ($p=1.00$) while increasing mean single-shot latency to $98.6\,\mu\mathrm{s}$ ($\approx 8.9\times$ slower).
+\end{enumerate}
+
+Under our pre-registered governance criteria, neither standalone MLPs nor feed-forward matching-residual MLPs warrant promotion over unlabeled syndrome-calibrated correlated MWPM in realistic $d=5$ mismatched circuit regimes without substantially larger training sets or spatio-temporal recurrent/attention inductive biases.
+
+\section{Discussion, Limitations, and Conclusion}
+\label{sec:conclusion}
+
+Combining exact Tier~1 references, analytic Tier~2 DEM floors, empirical lookup-table controls, and statistically paired circuit tests reveals a cohesive picture for decoder research and engineering:
+\begin{enumerate}
+    \item \emph{References prevent illusory ML gains.} Without lookup-table controls and large-$d$ ML baselines, $d=3$ memorization looks indistinguishable from generalization, while $d=3$ matching comparisons understate $d=11$ suboptimality by $>5\times$.
+    \item \emph{Combinatorial slack in Tier~2 bounds.} Our disjoint coset-packing bound gives tight finite-size floors at $d \le 3$ and scales effortlessly to $67{,}752$-mechanism qLDPC DEMs, yet loosens rapidly with distance because disjoint paths neglect overlapping coset multiplicity. Tighter multi-cut or overlapping-partition analytic bounds remain an open theory target.
+    \item \emph{Classical noise adaptation sets a strong engineering baseline.} Fixing overlapping-window boundary residuals and fitting DEM edge weights from unlabeled parity moments solves streaming truncation loss and asymmetric drift calibration without external training labels, setting a high empirical bar for future recurrent-transformer neural decoders~\cite{bausch2024alphaqubit}.
+    \item \emph{Hardware and scope honesty.} All circuit-level heterogeneity, drift, and qLDPC tests in this study use simulated Stim circuits and reference test assets rather than live hardware traces, and our streaming latencies reflect Python single-process API overhead rather than compiled FPGA/ASIC pipelines.
+\end{enumerate}
+
+All configurations, deterministic seeds, report-synthesis pipelines, plotting scripts, and LaTeX bundling tools are open and executable in one pass from \code{experiments/build\_all\_figures.py} and \code{experiments/build\_arxiv\_bundle.py}.
+
+\begin{acknowledgments}
+We thank the maintainers of \code{Stim}, \code{PyMatching}, \code{ldpc}, and the public \code{Relay-BP} repository for open-source scientific tooling and reference benchmark circuits.
+\end{acknowledgments}
+
+\appendix
+
+\section{Reproducibility Map}
+\label{app:repro}
+
+Table~\ref{tab:repro} maps every figure and benchmark table in this technical report to its tracked YAML configuration, evaluation module, and plotting script in \code{qec-certify}. Executing \code{python -m qec\_certify.eval.report}, \code{python experiments/build\_all\_figures.py}, and \code{python experiments/build\_arxiv\_bundle.py} regenerates all summary tables, PDF/PNG figures, and this compiled manuscript from serialized JSON outputs with recorded git commit hashes.
+
+\begin{table*}[htbp]
+\caption{\label{tab:repro}Exact provenance mapping from manuscript figures and tables to YAML configs, evaluation runners, and plotting scripts.}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{ruledtabular}
+\begin{tabular}{p{3.0cm}p{4.8cm}p{4.6cm}p{4.6cm}}
+Artifact & Config File & Evaluation / Analysis CLI & Plotting / Output Script \\
+\hline
+Fig.~\ref{fig:m1_scaling} & \code{m1\_scaling\_depolarizing.yaml} & \code{qec\_certify.eval.baselines} & \code{plot\_m1\_scaling.py} \\
+Fig.~\ref{fig:m2_sample} & \code{m2\_mlp\_d\{3,5\}.yaml} & \code{qec\_certify.train.run} & \code{plot\_m2\_sample\_efficiency.py} \\
+Fig.~\ref{fig:m3_structure} & \code{m3\_\{biased,correlated\}.yaml} & \code{qec\_certify.eval.baselines} & \code{plot\_m3\_structure.py} \\
+Fig.~\ref{fig:m5_bounds}, Tab.~\ref{tab:bounds} & \code{bounds\_benchmark.yaml} & \code{qec\_certify.eval.bounds} & \code{plot\_m5\_bounds\_tightness.py} \\
+Fig.~\ref{fig:m4_window}, Tab.~\ref{tab:window} & \code{m4\_*window*.yaml} & \code{eval.baselines} + \code{analyze\_m4\_...} & \code{plot\_m4\_window\_streaming.py} \\
+Fig.~\ref{fig:m4_mismatch}, Tab.~\ref{tab:mismatch} & \code{circuit\_mismatch.yaml} & \code{qec\_certify.eval.mismatch} & \code{plot\_m4\_mismatch\_calibration.py} \\
+Fig.~\ref{fig:qldpc_tradeoffs}, Tab.~\ref{tab:qldpc_hardness} & \code{qldpc\_robustness.yaml}, \code{qldpc\_hardness\_predict.yaml} & \code{eval.qldpc\_sweep}, \code{eval.hardness\_predict} & \code{plot\_qldpc\_tradeoffs.py} \\
+Fig.~\ref{fig:m6_hybrid}, Tab.~\ref{tab:hybrid} & \code{hybrid\_decoder.yaml} & \code{qec\_certify.eval.hybrid} & \code{plot\_m6\_hybrid\_governance.py} \\
+Report \& PDF & All \code{runs/**/*.json} & \code{qec\_certify.eval.report} & \code{build\_all\_figures} / \code{build\_arxiv\_bundle} \\
+\end{tabular}
+\end{ruledtabular}
+\end{table*}
+
+\bibliographystyle{apsrev4-2}
+\bibliography{references}
+
+\end{document}
